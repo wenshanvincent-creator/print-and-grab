@@ -17,7 +17,10 @@ few teams will have a 128 GB local model server *and* an edge NPU *and* a box of
  BODY     ESP32 + STACK ANYWAY    sensors (gas, IMU, ToF, heart rate…) + actuators (servo, motor, relay, LED, speaker)
 ```
 
-## The process (≈ 2 hours, whole team + agents)
+> ⏰ **Hard deadline 12/19 18:30.** Pick the idea **by tonight (12/18)**; spike its riskiest
+> part before you sleep. Baseline submission (video + repo) at 12/19 17:30.
+
+## The process (compress to ~1 hour today, whole team + agents)
 
 1. **Inventory (15 min)** — confirm what's physically in hand. Fill the kit table in
    `docs/hardware/inventory.md`. Ideas built on "maybe" modules are risky.
@@ -31,15 +34,18 @@ few teams will have a 128 GB local model server *and* an edge NPU *and* a box of
 5. **Spike (rest of day)** — top 2–3 ideas get a 1-hour "does the riskiest part work?" test
    on real hardware. Write results in the proposal file. Pick the winner from evidence.
 
-## Scoring rubric (1–5 each)
+## Scoring rubric — mirrors the official hardware-track judging
 
-| Criterion | Question |
-|---|---|
-| **Uses our edge** | Does it *need* the local big model + edge NPU + sensors together? |
-| **Demo-ability** | Can a judge understand it in 30 s, live, on a table? |
-| **Feasibility** | Only `in hand`/`to pick up` hardware? Riskiest part spike-tested? |
-| **Story / user** | Is there a real person with this problem? |
-| **Wow** | Will people film it? |
+Score each 1–5, multiply by weight, total /100. See [requirements.md](../competition/requirements.md).
+
+| Weight | Criterion | Question |
+|---|---|---|
+| ×6 (30%) | **Originality** | Would a judge say "还能这么玩?" Useful and fun score equally. |
+| ×6 (30%) | **Physically moves** | Does something visibly move/react in the real world? (screen-only ≤ 2) |
+| ×5 (25%) | **Buildable by 12/19 17:30** | Only hardware we have / can borrow? Riskiest part spike-tested? |
+| ×3 (15%) | **Crowd pull** | Can a stranger at the fair try it in 10 s and want to film it? |
+
+Gate (not scored): **no veto risk** — nothing pre-built, nothing that's just a render.
 
 ## Tips
 - Physical motion (a servo turning, a light reacting) beats a screen every time in a demo.

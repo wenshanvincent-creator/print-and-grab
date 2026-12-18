@@ -4,6 +4,10 @@ This repo is team **你说得队**'s workspace for **HackFlows S1** (hardware th
 It is shared by 4 humans and any number of AI coding agents (Claude Code, Codex, Cursor…).
 This file tells everyone where things live and how not to step on each other.
 
+> ⏰ **Submission hard deadline: 12/19 (Sat) 18:30.** Baseline upload by 17:30. Live hardware
+> judging 12/20 09:00. Judges score: originality 30 · physically moves 30 · 48h completion 25 ·
+> crowd appeal 15. Pure renders/concepts or pre-built work = disqualified.
+
 ## Ground truth (read before proposing anything)
 
 | What | File |

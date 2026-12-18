@@ -19,6 +19,15 @@ Status legend: `in hand` (已领未还) · `to pick up` (待领取) · `pending`
 > [stack-anyway-modules.csv](stack-anyway-modules.csv). When we pick it up, **write the exact
 > 45 modules below** — until then, treat any catalog module as "maybe".
 
+## Venue hardware lab (Zone C) — borrowable
+
+With a participant badge you can borrow **MCU dev boards, multimodal sensors, servo modules**,
+soldering tools and multimeters. Everything goes back on 12/20. Log what you borrowed here:
+
+| Item | Qty | Borrowed by | Returned? |
+|---|---|---|---|
+| | | | |
+
 ## STACK ANYWAY kit — actual contents (fill in at pickup)
 
 | # | Module | Qty | Must return? | Tested? |
