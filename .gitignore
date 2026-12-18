@@ -1,0 +1,25 @@
+# raw source files (competition PDF, vendor xlsx) — keep private
+docs/source/
+# secrets
+.env
+.env.*
+*.pem
+# models & big binaries
+*.gguf
+*.safetensors
+*.onnx
+*.bin
+*.hbm
+models/
+# python / node / build
+__pycache__/
+.venv/
+node_modules/
+.pio/
+build/
+dist/
+# os / editors
+.DS_Store
+.vscode/
+.idea/
+.claude/settings.local.json
