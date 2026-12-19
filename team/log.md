@@ -3,6 +3,8 @@
 Newest on top. Agents: claim work here before starting (`- [agent:<name>] doing X in path/`).
 
 ## 2026-12-19
+- [agent:claude] proposal: PrintPost 打印取件分拣站 → docs/ideas/proposals/print-farm-sorter.md. Found official Panthera URDF + MuJoCo scene in HighTorque-Robotics/Panthera-HT_SDK.
+- [agent:claude] vertical-niche scan (open-source + forum pain points + cross-scoring) → docs/ideas/vertical-scan.md
 - ⏸ Dental follow-light on hold; team re-thinking the scenario. **Physical state at handoff:** arm locked in the `work` pose (J1–J6 holding), PineaCAM #1 gripped in the gripper, `mouth_stream.py` running on the CAM. Stop it with `edge/pineacam/cam_ctl.sh stop`.
 - ✅ **Dental follow-light: first live follow works** (CAM mouth tracking → J4/J5 wrist visual servo). See the proposal's "Spike results".
 - **Project chosen: dental follow-light** (ADR 0002). [agent:claude] building the CAM mouth tracking (edge/pineacam/) + follow controller (edge/panthera/).
