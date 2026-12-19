@@ -2,6 +2,14 @@
 
 Newest on top. Agents: claim work here before starting (`- [agent:<name>] doing X in path/`).
 
+## 2026-12-19
+- ⏸ Dental follow-light on hold; team re-thinking the scenario. **Physical state at handoff:** arm locked in the `work` pose (J1–J6 holding), PineaCAM #1 gripped in the gripper, `mouth_stream.py` running on the CAM. Stop it with `edge/pineacam/cam_ctl.sh stop`.
+- ✅ **Dental follow-light: first live follow works** (CAM mouth tracking → J4/J5 wrist visual servo). See the proposal's "Spike results".
+- **Project chosen: dental follow-light** (ADR 0002). [agent:claude] building the CAM mouth tracking (edge/pineacam/) + follow controller (edge/panthera/).
+- Deadline for our team extended to **12/20 noon** (per team). STACK ANYWAY kit arrived; we decided not to use it.
+- STACK ANYWAY kit no longer available: removed from inventory. Panthera arm + Mini Pi biped added. PineaCAM in hand (USB network, 10.171.29.1).
+- [agent:claude] Panthera arm SDK bring-up in edge/panthera/ + docs/hardware/devices/panthera-arm.md: board + 7 motors read OK; gripper (ID 7) + wrist (ID 6) motion tests passed; joints 1-5 not moved yet.
+
 ## 2026-12-18
 - [agent:claude] writing proposals for control ring + first-person memory in docs/ideas/proposals/ (branch claude/ring-and-memory-proposals)
 - Team direction: serious products, not playful/meme builds. Desk bureaucrat / mood creature dropped.

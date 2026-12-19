@@ -5,7 +5,7 @@ Hardware hackathon project. Theme: open. **Project: TBD** — see [ideas backlog
 **New here (human or AI agent)? Read [AGENTS.md](AGENTS.md) first.**
 
 ## Our hardware
-RDK X5 · 松果 CAM (AX630C) · ASUS Ascent GX10 (GB10, 128 GB) · STACK ANYWAY 45-in-1 kit → [inventory](docs/hardware/inventory.md)
+RDK X5 · 松果 CAM (AX630C) · ASUS Ascent GX10 (GB10, 128 GB) · Panthera arm · Mini Pi biped → [inventory](docs/hardware/inventory.md)
 
 ## Dev setup (macOS)
 ```bash

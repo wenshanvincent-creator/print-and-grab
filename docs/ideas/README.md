@@ -3,22 +3,23 @@
 We **don't** start from "what would be cool" and then discover we lack hardware.
 We start from what we have and ask what each combination can *uniquely* do.
 
-## The stack we have
-
-Our gear naturally forms a 3-tier "body → reflex → brain" system. That's our advantage:
-few teams will have a 128 GB local model server *and* an edge NPU *and* a box of sensors.
+## The stack we have (verified 2026-12-19, see [inventory](../hardware/inventory.md))
 
 ```
- BRAIN    Ascent GX10 (128 GB)   big LLM/VLM, memory, planning, ASR/TTS — slow, smart
-   ▲ Wi-Fi / Ethernet
- REFLEX   RDK X5 (10 TOPS)        real-time vision, ROS 2, control loops — fast
-          松果 CAM (AX630C)        self-contained eye + screen, small VLM on-device
-   ▲ GPIO / I2C / UART / BLE
- BODY     ESP32 + STACK ANYWAY    sensors (gas, IMU, ToF, heart rate…) + actuators (servo, motor, relay, LED, speaker)
+ BRAIN    Mac + cloud LLM/VLM API          understand, plan, talk (no local GPU server)
+   ▲ Wi-Fi (UDP/SSH)
+ EYES     松果 CAM ×3 (MaixCAM2)            on-device: pose, face mesh, hands, gestures, emotion, OCR,
+                                            detection, depth, tiny LLM/VLM, ASR/TTS. ~30–53 fps.
+                                            Images are soft (max 2560×1440): coarse vision only.
+   ▲ USB
+ BODY     Panthera-HT arm (6 joints + gripper, max 1 rad/s)
+          Mini Pi biped: bonus only (computer control unconfirmed)
 ```
+Not available: RDK X5, GX10, GR1X. STACK ANYWAY arrived but is intentionally unused.
+**Proven combo:** CAM on the gripper → visual servo (the arm keeps a tracked target centred, no calibration).
 
-> ⏰ **Hard deadline 12/19 18:30.** Pick the idea **by tonight (12/18)**; spike its riskiest
-> part before you sleep. Baseline submission (video + repo) at 12/19 17:30.
+> ⏰ **Deadline (team): extended to 12/20 noon** per the team. Official rules still say 12/19 18:30; confirm with the organisers.
+> Live hardware judging is on 12/20.
 
 ## The process (compress to ~1 hour today, whole team + agents)
 

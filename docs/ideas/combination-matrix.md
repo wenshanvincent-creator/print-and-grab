@@ -1,5 +1,8 @@
 # Combination matrix
 
+> ⚠️ **OUTDATED (2026-12-19):** written when we expected RDK X5, GX10 and the STACK ANYWAY kit. None of these are in play now.
+> Use [inventory.md](../hardware/inventory.md) and the stack in [README.md](README.md#the-stack-we-have-verified-2026-12-19-see-inventory) instead.
+
 Each cell: what the **pair** unlocks that neither does alone. Add lines freely — this is a
 brainstorm surface for humans and agents. Mark a line ★ if someone wants to pursue it.
 

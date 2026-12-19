@@ -1,0 +1,11 @@
+{
+  "_note": "Joint angles in rad (IDs 1-7). Taught by hand 2026-12-19 with the PineaCAM gripped in the gripper. J7 = gripper closed on the camera.",
+  "work": {
+    "1": -1.5023,
+    "2": 0.0,
+    "3": 0.5089,
+    "4": -0.2243,
+    "5": 0.3713,
+    "6": -1.6355
+  }
+}

@@ -4,7 +4,7 @@ This repo is team **你说得队**'s workspace for **HackFlows S1** (hardware th
 It is shared by 4 humans and any number of AI coding agents (Claude Code, Codex, Cursor…).
 This file tells everyone where things live and how not to step on each other.
 
-> ⏰ **Submission hard deadline: 12/19 (Sat) 18:30.** Baseline upload by 17:30. Live hardware
+> ⏰ **Submission deadline: officially 12/19 (Sat) 18:30; the team reports an extension to 12/20 noon. Confirm with the organisers.** Baseline upload by 17:30. Live hardware
 > judging 12/20 09:00. Judges score: originality 30 · physically moves 30 · 48h completion 25 ·
 > crowd appeal 15. Pure renders/concepts or pre-built work = disqualified.
 
@@ -14,7 +14,6 @@ This file tells everyone where things live and how not to step on each other.
 |---|---|
 | Competition rules, judging, deadlines | [docs/competition/requirements.md](docs/competition/requirements.md) |
 | Hardware we actually have (and its status) | [docs/hardware/inventory.md](docs/hardware/inventory.md) |
-| Full STACK ANYWAY module catalog (184 modules) | [docs/hardware/stack-anyway-modules.csv](docs/hardware/stack-anyway-modules.csv) |
 | How we generate ideas | [docs/ideas/README.md](docs/ideas/README.md) |
 | What can plug into what | [docs/ideas/combination-matrix.md](docs/ideas/combination-matrix.md) |
 | Idea candidates + scores | [docs/ideas/backlog.md](docs/ideas/backlog.md) |
@@ -37,7 +36,8 @@ docs/
   decisions/     ADRs: one numbered file per decision (0001-…md)
   source/        raw source files (PDF, xlsx) — gitignored, not pushed
 team/            roles, daily log
-firmware/esp32/  MCU code (Arduino/PlatformIO) for kit modules
+firmware/esp32/  MCU code (Arduino/PlatformIO) for borrowed MCU boards
+edge/panthera/   Panthera arm (HighTorque SDK) scripts + configs
 edge/rdk-x5/     RDK X5 code (ROS 2 / Python, BPU models)
 edge/pineacam/   松果 CAM (AX630C) code
 server/gx10/     Ascent GX10 code: local LLM/VLM serving, orchestration
