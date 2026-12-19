@@ -1,0 +1,14 @@
+{
+ "_note": "Cardboard box to the RIGHT of the pad, table cm (origin = pad bottom-left). From camera detection (box floor = table plane) 2026-12-19 after pad move; interior = detected bbox shrunk 1 cm.",
+ "interior_table_cm": [
+  44.8,
+  62.1,
+  5.8,
+  13.7
+ ],
+ "drop_table_cm": [
+  53.4,
+  9.7
+ ],
+ "drop_z_cm": 18
+}

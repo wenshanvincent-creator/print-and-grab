@@ -1,0 +1,82 @@
+{
+  "_note": "Workcell in TABLE cm (origin = pad bottom-left corner, X along the pad edge nearest the arm, Y away from the arm, Z up from the table). The printer is a GHOST: a crude Bambu A1 mini placeholder whose bed is the black pad, so real parts on the pad = parts on the bed. A1 mini sizes are approximate (body ~34.7 x 31.5 x 36.5 cm, bed 18 x 18 cm); measure a real one before trusting them.",
+  "pad": {
+    "size": [
+      35.5,
+      24.0
+    ],
+    "top_z": 0.4
+  },
+  "printer": {
+    "model": "A1 mini (ghost)",
+    "bed_center": [
+      15.4,
+      28.7
+    ],
+    "bed_size": [
+      18.0,
+      18.0
+    ],
+    "bed_top_z": 16.5,
+    "base_height": 6.0,
+    "_base_note": "the printer base (rails, electronics) sits beside/behind the bed; we keep only what matters for reaching in: the Z column at the bed's left, the X beam above the bed, and the back frame",
+    "column": {
+      "x": [
+        2.9000000000000004,
+        6.4
+      ],
+      "y": [
+        30.7,
+        36.7
+      ],
+      "z_top": 56.5
+    },
+    "beam_z": [
+      28.5,
+      32.5
+    ],
+    "_beam_note": "X gantry + toolhead underside..top after a print (toolhead lifted ~12 cm above the bed). Cantilevered from the left Z column; no top frame.",
+    "beam_x": [
+      2.9000000000000004,
+      27.4
+    ],
+    "beam_y": [
+      29.7,
+      33.7
+    ],
+    "open_side": "front",
+    "_bed_note": "PROPOSED layout (2026-12-19): bed centre 37 cm straight ahead of the arm base, bed top 16.5 cm above the table. Why: level-gripper sweep of the URDF (torque < 0.85 of caps, wrist not below the gripper axis) reaches straight ahead only 35-47 cm at 14 cm fingertip height, 32-47 at 16, 26-47 at 18. The insert stroke (18 cm bed + standoff) needs ~20 cm, so the fingers must run at ~18 cm. Real demo: put the pad on a ~16 cm riser here."
+  },
+  "bin": {
+    "interior": [
+      -24.0,
+      -6.0,
+      6.0,
+      22.0
+    ],
+    "wall_top_z": 10.0,
+    "_note": "PROPOSED: bin to the left of the arm, ~25-35 cm away; real box must move here (or edit). Wall height assumed 10 cm."
+  },
+  "arm_base_table": [
+    15.4,
+    -8.3
+  ],
+  "grasp": {
+    "lift_cm": 1.0,
+    "standoff_cm": 1.5,
+    "transport_z": null,
+    "release_above_wall_cm": 4.0,
+    "approach_fan_deg": [
+      -60,
+      -45,
+      -30,
+      -15,
+      0,
+      15,
+      30,
+      45,
+      60
+    ],
+    "_transport_note": "null = carry at the pulled-out height (no climb over the gantry)"
+  }
+}

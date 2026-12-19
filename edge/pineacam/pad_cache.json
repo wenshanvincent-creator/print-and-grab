@@ -1,0 +1,26 @@
+{
+ "size": [
+  1280,
+  720
+ ],
+ "corners": {
+  "TL": [
+   297,
+   13
+  ],
+  "TR": [
+   594,
+   12
+  ],
+  "BR": [
+   592,
+   218
+  ],
+  "BL": [
+   288,
+   216
+  ]
+ },
+ "manual": true,
+ "_note": "pad far edge touches frame top; auto-detect fails, corners read by hand 2026-12-19"
+}

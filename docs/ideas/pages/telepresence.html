@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Head-tracked telepresence</title>
+<meta name="claude:search" content="An interactive explainer for a hackathon hardware idea: a headband with a motion sensor steers a servo pan-tilt stereo camera across the room, and you see its 3D view on a phone viewer. Drag to turn the head, change the network delay and toggle motion prediction to feel why latency matters, then read how it works, build levels, parts, risks and score. Like a product concept page or a remote-presence pitch.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f1fa);--soft:light-dark(#4a5d75,#9fb3c8);
+--band:light-dark(#4fb3e8,#123a5c);--card:light-dark(#ffffff,#10233a);--chip:light-dark(#f2f7fb,#132b45);--line:light-dark(#d9e4ee,#223a55);
+--org:#ff7a1a;--pad:light-dark(#e6f3fb,#0f2c47)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(36px,5vw,52px)}h2{font-size:clamp(26px,3vw,34px);margin-bottom:18px}h3{font-size:19px;margin-bottom:6px}
+.hero{background:var(--band)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.lede{font-size:18px;margin:14px 0 18px;max-width:44ch}
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tag{background:var(--card);border-radius:99px;padding:4px 12px;font-size:14px;font-weight:500}
+.tag.o{background:var(--org);color:#10223a}
+.stage{background:var(--card);border-radius:20px;padding:14px;display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:14px}
+@media(max-width:620px){.stage{grid-template-columns:minmax(0,1fr)}}
+.lbl{font-size:13px;font-weight:600;color:var(--soft);margin-bottom:6px}
+svg{width:100%;height:auto;display:block;border-radius:12px}
+#pad{background:var(--pad);touch-action:none;cursor:grab}
+#view{background:#0e1a28}
+.ctl{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr) 4.5em;gap:8px 12px;align-items:center;font-size:15px}
+.ctl output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--org)}
+.tog{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--org)}
+input:focus-visible,#pad:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.meter{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;font-size:15px}
+.mbar{height:12px;border-radius:99px;background:var(--chip);overflow:hidden}
+.mbar i{display:block;height:100%;border-radius:99px;transition:width .15s}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.step{background:var(--chip);border-radius:16px;padding:16px}
+.step .k{font-size:13px;font-weight:600;color:var(--org)}
+.step p{margin:4px 0 0;font-size:15px}
+.lv{display:grid;gap:10px}
+.l{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--chip);border-radius:14px;padding:14px 16px}
+.l .n{font-family:Outfit,sans-serif;font-weight:700;font-size:24px}
+.l.s{opacity:.7}.l.s .n{color:var(--soft)}
+.l p{margin:2px 0 0;font-size:15px;color:var(--soft)}
+.l time{font-size:14px;font-weight:600;white-space:nowrap}
+.l.min{outline:2px solid var(--org)}
+@media(max-width:600px){.l{grid-template-columns:3em minmax(0,1fr)}.l time{grid-column:2}}
+.two{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:6px 8px;border-bottom:1.5px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.st{display:inline-block;font-size:13px;font-weight:600;padding:1px 9px;border-radius:99px;white-space:nowrap}
+.st.h{background:var(--org);color:#10223a}.st.p{background:var(--ink);color:var(--bg)}.st.m{border:1.5px dashed var(--soft);color:var(--soft)}.st.t{border:1.5px solid var(--soft);color:var(--soft)}
+.risk{display:grid;gap:10px}
+.r{background:var(--chip);border-radius:14px;padding:12px 14px}
+.r b{display:block}.r span{font-size:14px;color:var(--soft)}
+.dark{background:var(--ink);color:var(--bg)}
+.dark .bar{background:color-mix(in srgb,var(--bg) 15%,transparent)}
+.score{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:760px){.score{grid-template-columns:minmax(0,1fr)}}
+.big{font-family:Outfit,sans-serif;font-size:clamp(64px,10vw,110px);font-weight:700;line-height:1}
+.big small{font-size:.3em;opacity:.7}
+.bars{display:grid;gap:12px}
+.b{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:12px;align-items:center;font-size:15px}
+.bar{height:14px;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--org);border-radius:99px}
+.note{font-size:14px;opacity:.8;max-width:70ch;margin-top:18px}
+</style>
+</head>
+<body>
+<section class="band hero"><div class="wrap">
+  <div>
+    <h1>Head-tracked telepresence</h1>
+    <p class="lede">Turn your head and a camera across the room turns with you. A headband reads your head's motion, a servo mount steers the RDK X5's two cameras, and you see the room in 3D through a phone viewer.</p>
+    <div class="tags"><span class="tag o">Score 83 / 100</span><span class="tag">硬核实用派</span><span class="tag">Shares the ring's camera mount</span></div>
+  </div>
+  <div class="stage">
+    <div>
+      <div class="lbl">You: drag to turn your head</div>
+      <svg id="pad" viewBox="0 0 300 300" tabindex="0" aria-label="Drag to turn your head; arrow keys also work"></svg>
+    </div>
+    <div>
+      <div class="lbl">What you see: phone in a viewer, one image per eye</div>
+      <svg id="view" viewBox="0 0 600 300" aria-label="Simulated stereo camera view"></svg>
+    </div>
+    <div class="ctl">
+      <label for="lat">Delay</label><input id="lat" type="range" min="0" max="400" step="10" value="180"><output id="latO"></output>
+    </div>
+    <label class="tog" style="grid-column:1/-1"><input id="pred" type="checkbox"> Predict head motion (send where your head will be, not where it was)</label>
+    <div class="meter"><span>Comfort</span><div class="mbar"><i id="mb"></i></div><b id="mt"></b></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>From head turn to picture</h2>
+  <div class="flow">
+    <div class="step"><span class="k">On your head</span><h3>Sense</h3><p>An ESP32-S3 and a 6-axis motion sensor on a headband, fused into head yaw and pitch at 200 Hz.</p></div>
+    <div class="step"><span class="k">Over Wi-Fi</span><h3>Send</h3><p>About 100 updates a second over UDP to the RDK X5. Optionally sends a predicted pose to hide the delay.</p></div>
+    <div class="step"><span class="k">Across the room</span><h3>Move</h3><p>Two servos turn the pan-tilt mount, rate-limited and smoothed so the picture doesn't shake.</p></div>
+    <div class="step"><span class="k">RDK X5</span><h3>See</h3><p>Both MIPI cameras captured side by side and hardware-encoded to H.264.</p></div>
+    <div class="step"><span class="k">Your phone</span><h3>Show</h3><p>A low-latency stream to a browser, split per eye, in a cardboard viewer. Target under 100 ms total.</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Build levels: ship each before the next</h2>
+  <div class="lv">
+    <div class="l"><span class="n">L0</span><div><b>Headband → 3D head on screen</b><p>Motion sensor fused and streamed; a model head follows yours. Same firmware as the control ring.</p></div><time>12/18 night</time></div>
+    <div class="l min"><span class="n">L1</span><div><b>Head → camera mount</b><p>The pan-tilt follows your head live. Already a valid entry: it physically moves and anyone can try it.</p></div><time>12/19 12:00</time></div>
+    <div class="l"><span class="n">L2</span><div><b>Live video on the phone</b><p>One camera streamed to the phone with the delay shown on screen. Aim under 150 ms.</p></div><time>12/19 15:00</time></div>
+    <div class="l"><span class="n">L3</span><div><b>Stereo 3D</b><p>Both X5 cameras side by side in the viewer, plus head-motion prediction to hide the delay.</p></div><time>12/19 17:00</time></div>
+    <div class="l s"><span class="n">L4</span><div><b>AI labels what you look at</b><p>The GX10 runs a vision model on the stream and overlays names of objects: remote inspection with an assistant.</p></div><time>stretch</time></div>
+  </div>
+  <p class="lbl" style="margin-top:12px">Baseline submission 12/19 17:30 is whichever level is solid. Hard deadline 18:30.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div>
+    <h2>Parts</h2>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Part</th><th>Status</th><th>Job</th></tr></thead>
+      <tbody id="parts"></tbody>
+    </table></div>
+  </div>
+  <div>
+    <h2>Test these first</h2>
+    <div class="risk" id="risks"></div>
+  </div>
+</div></section>
+
+<section class="band dark"><div class="wrap score">
+  <div><div class="big">83<small> / 100</small></div><p>Our first guess against the official hardware-track weights.</p></div>
+  <div>
+    <div class="bars" id="bars"></div>
+    <p class="note">Weak spot: telepresence rigs exist, so originality is medium. Strong spots: the camera moving with your head is instantly clear, every visitor wants to try it, and low-latency stereo on our own hardware is real engineering.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const PARTS=[['XIAO ESP32-S3 or smallest ESP32-S3','m','Headband brain, fusion, Wi-Fi'],['ICM-20602 / MPU6050 motion sensor','m','Head yaw and pitch'],['LiPo 400–850 mAh + TP4056','m','Headband power'],['2× MG90S / MG996 servo + PCA9685','m','Pan-tilt mount (venue lab lends servos)'],['RDK X5','h','Drives servos, captures and encodes video'],['2× MIPI cameras for the X5','m','Stereo pair: check whether our kit includes them'],['松果 CAM','p','Fallback single camera on the mount'],['Phone + cardboard viewer','t','Display (team-owned)'],['Ascent GX10','p','L4 object labels only']];
+const STL={h:'In hand',p:'To pick up',m:'Maybe (kit / venue lab)',t:'Team-owned'};
+const RISKS=[['Does our RDK X5 kit include cameras, and how many?','Stereo needs two. Fallback: one camera (2D) or the 松果 CAM on the mount.'],['Total delay under ~100 ms?','Time head-move → servo → frame on phone. Above ~150 ms people feel sick; prediction helps.'],['Are the servos fast and steady enough?','SG90s are slow and jittery; MG90S or MG996 with smoothing. Check mount wobble.'],['Venue Wi-Fi for video?','ESP32 is 2.4 GHz only and organizers discourage 2.4 GHz hotspots. Test early; bring a router as fallback.']];
+const SC=[['Originality',30,3],['Physically moves',30,5],['Buildable in time',25,4],['Crowd appeal',15,5]];
+const $=id=>document.getElementById(id);
+$('parts').innerHTML=PARTS.map(([n,s,j])=>`<tr><td>${n}</td><td><span class="st ${s}">${STL[s]}</span></td><td>${j}</td></tr>`).join('');
+$('risks').innerHTML=RISKS.map(([q,a])=>`<div class="r"><b>${q}</b><span>${a}</span></div>`).join('');
+$('bars').innerHTML=SC.map(([n,w,s])=>`<div class="b"><span>${n} · ${w}%</span><div class="bar"><i style="width:${s*20}%"></i></div><span>${s}/5</span></div>`).join('');
+
+const pad=$('pad'),view=$('view');
+const st={lat:180,pred:false};
+let head={y:-20,p:5},hist=[],cam={y:0,p:0};
+const W=2000;
+const scene=(()=>{
+ const sky=`<rect x="-200" y="-200" width="${W+400}" height="360" fill="#1d3b58"/><rect x="-200" y="160" width="${W+400}" height="300" fill="#2b4258"/>`;
+ const win=[300,1300].map(x=>`<rect x="${x}" y="-120" width="220" height="150" rx="6" fill="#4fb3e8" opacity=".55"/><line x1="${x+110}" y1="-120" x2="${x+110}" y2="30" stroke="#1d3b58" stroke-width="6"/>`).join('');
+ const tables=[150,700,1150,1650].map((x,i)=>`<rect x="${x}" y="120" width="240" height="20" rx="4" fill="#8a6a4a"/><rect x="${x+15}" y="140" width="12" height="90" fill="#6e5238"/><rect x="${x+213}" y="140" width="12" height="90" fill="#6e5238"/>`+[`<rect x="${x+40}" y="70" width="90" height="50" rx="4" fill="#10223a"/><rect x="${x+46}" y="76" width="78" height="38" fill="#4fb3e8"/>`,`<circle cx="${x+120}" cy="85" r="34" fill="#ff7a1a"/><rect x="${x+105}" y="60" width="30" height="12" fill="#10223a"/>`,`<rect x="${x+60}" y="40" width="120" height="80" rx="6" fill="#e8eef4"/><circle cx="${x+120}" cy="80" r="22" fill="#10223a"/><circle cx="${x+120}" cy="80" r="10" fill="#4fb3e8"/>`,`<rect x="${x+50}" y="90" width="140" height="30" rx="4" fill="#1d6b4f"/>${Array.from({length:8},(_,k)=>`<circle cx="${x+62+k*17}" cy="98" r="4" fill="#f5c400"/>`).join('')}`][i]).join('');
+ const poster=`<rect x="950" y="-150" width="160" height="210" rx="6" fill="#ffd24a"/><rect x="970" y="-125" width="120" height="16" fill="#10223a"/><rect x="970" y="-95" width="90" height="10" fill="#10223a" opacity=".6"/><circle cx="1030" cy="-20" r="40" fill="#ff7a1a"/>`;
+ const people=[520,1480].map(x=>`<circle cx="${x}" cy="40" r="26" fill="#f0c9a8"/><rect x="${x-34}" y="70" width="68" height="120" rx="30" fill="#4a5d75"/>`).join('');
+ return sky+win+poster+tables+people;
+})();
+function sample(t){for(let i=hist.length-1;i>=0;i--)if(hist[i].t<=t)return hist[i];return hist[0]||{t,y:head.y,p:head.p}}
+function drawPad(){
+ const cx=150,cy=150,r=Math.PI/180*head.y;
+ pad.innerHTML=`<circle cx="${cx}" cy="${cy}" r="120" fill="none" stroke="currentColor" opacity=".15" stroke-width="2"/>
+ <path d="M${cx} ${cy} L${cx+Math.sin(r-0.5)*120} ${cy-Math.cos(r-0.5)*120} A120 120 0 0 1 ${cx+Math.sin(r+0.5)*120} ${cy-Math.cos(r+0.5)*120} Z" fill="#ff7a1a" opacity=".18"/>
+ <g transform="translate(${cx} ${cy}) rotate(${head.y})"><ellipse rx="44" ry="50" fill="#f0c9a8"/><path d="M-46 -6 A46 46 0 0 1 46 -6" stroke="#10223a" stroke-width="10" fill="none"/><rect x="-12" y="-24" width="24" height="14" rx="3" fill="#10223a"/><rect x="-5" y="-21" width="10" height="8" rx="2" fill="#ff7a1a"/><path d="M-8 -48 L0 -64 L8 -48 Z" fill="#f0c9a8"/></g>
+ <text x="150" y="290" text-anchor="middle" font-size="15" fill="currentColor">yaw ${Math.round(head.y)}° · pitch ${Math.round(head.p)}°</text>`;
+ pad.style.color=getComputedStyle(document.body).color}
+function drawView(){
+ const px=1000+cam.y*14,py=cam.p*-6;
+ const eye=(off,x0)=>`<svg x="${x0}" y="0" width="300" height="300" viewBox="${px-150+off} ${py-100} 300 300"><g>${scene}</g></svg>`;
+ const err=Math.hypot(head.y-cam.y,head.p-cam.p);
+ view.innerHTML=eye(-8,0)+eye(8,300)+`<line x1="300" y1="0" x2="300" y2="300" stroke="#000" stroke-width="4"/>
+ <g transform="translate(${150+(head.y-cam.y)*6} ${150-(head.p-cam.p)*6})"><circle r="10" fill="none" stroke="#ff7a1a" stroke-width="3"/></g>
+ <g transform="translate(${450+(head.y-cam.y)*6} ${150-(head.p-cam.p)*6})"><circle r="10" fill="none" stroke="#ff7a1a" stroke-width="3"/></g>
+ <rect x="8" y="8" width="230" height="28" rx="6" fill="#000" opacity=".55"/><text x="18" y="28" font-size="15" fill="#fff">camera ${Math.round(err)}° behind your head</text>`;
+ const lat=st.pred?st.lat*.35:st.lat;
+ const c=Math.max(0,Math.min(100,100-(lat-60)/1.9));
+ $('mb').style.width=c+'%';$('mb').style.background=c>65?'#2bb39a':c>35?'#f5c400':'#e0457b';
+ $('mt').textContent=c>65?'comfortable':c>35?'noticeable lag':'motion sickness';
+ $('latO').textContent=st.lat+' ms'}
+let lastT=performance.now();
+function frame(t){
+ const dt=Math.min(.05,(t-lastT)/1000);lastT=t;
+ hist.push({t,y:head.y,p:head.p});while(hist.length>2&&hist[0].t<t-1200)hist.shift();
+ let tg=sample(t-st.lat);
+ let ty=tg.y,tp=tg.p;
+ if(st.pred){const a=sample(t-st.lat-40);const k=st.lat/40;ty+=(tg.y-a.y)*k*.85;tp+=(tg.p-a.p)*k*.85}
+ const max=300*dt;
+ cam.y+=Math.max(-max,Math.min(max,ty-cam.y));cam.p+=Math.max(-max,Math.min(max,tp-cam.p));
+ drawPad();drawView();requestAnimationFrame(frame)}
+let drag=null;
+function pt(e){const r=pad.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*300-150,y=(e.clientY-r.top)/r.height*300-150;
+ head.y=Math.max(-70,Math.min(70,Math.atan2(x,-y)*180/Math.PI));head.p=Math.max(-20,Math.min(20,-y/6))}
+pad.addEventListener('pointerdown',e=>{drag=1;pad.setPointerCapture(e.pointerId);pt(e)});
+pad.addEventListener('pointermove',e=>{if(drag)pt(e)});
+pad.addEventListener('pointerup',()=>drag=null);
+pad.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')head.y=Math.max(-70,head.y-8);if(e.key==='ArrowRight')head.y=Math.min(70,head.y+8);if(e.key==='ArrowUp')head.p=Math.min(20,head.p+4);if(e.key==='ArrowDown')head.p=Math.max(-20,head.p-4)});
+$('lat').addEventListener('input',e=>st.lat=+e.target.value);
+$('pred').addEventListener('change',e=>st.pred=e.target.checked);
+function start(d){if(d&&typeof d.lat==='number'){st.lat=d.lat;st.pred=!!d.pred;$('lat').value=st.lat;$('pred').checked=st.pred}requestAnimationFrame(frame)}
+window.claude?.hot?.snapshot(()=>({lat:st.lat,pred:st.pred}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

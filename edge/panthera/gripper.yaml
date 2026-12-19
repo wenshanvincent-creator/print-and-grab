@@ -1,0 +1,27 @@
+# Gripper-only config (motor CAN ID 7) for motion tests: other joints are not
+# in the robot at all, so they cannot receive commands.
+robot:
+  robot_name: panthera_gripper
+  Serial_Type: /dev/ttyACM
+  Seial_baudrate: 4000000
+  motor_timeout_ms: 0
+  CANboard_num: 1
+  CANboard:
+    No_1_CANboard:
+      CANport_num: 1
+      CANport:
+        CANport_1:
+          serial_id: 2
+          motor_num: 1
+          motor:
+            motor1:
+              type: "5046_20"
+              id: 7
+              name: gripper
+              num: 1
+              pos_limit_enable: false
+              pos_upper: 0
+              pos_lower: 0
+              tor_limit_enable: false
+              tor_upper: 0
+              tor_lower: 0

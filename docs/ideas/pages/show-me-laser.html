@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show-me laser</title>
+<meta name="claude:search" content="An interactive explainer for a hackathon hardware idea: a pan-tilt laser driven by a vision-language model. Ask where something is and the laser dot lands on it; steer the dot onto an object and ask what it is. Includes a face-safety cutoff, how it works, build levels, parts, risks and score. Like a product concept page for language-guided pointing.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f1fa);--soft:light-dark(#4a5d75,#9fb3c8);
+--band:light-dark(#4fb3e8,#123a5c);--card:light-dark(#ffffff,#10233a);--chip:light-dark(#f2f7fb,#132b45);--line:light-dark(#d9e4ee,#223a55);
+--org:#ff7a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(36px,5vw,52px)}h2{font-size:clamp(26px,3vw,34px);margin-bottom:18px}h3{font-size:19px;margin-bottom:6px}
+.hero{background:var(--band)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.lede{font-size:18px;margin:14px 0 18px;max-width:44ch}
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tag{background:var(--card);border-radius:99px;padding:4px 12px;font-size:14px;font-weight:500}
+.tag.o{background:var(--org);color:#10223a}
+.stage{background:var(--card);border-radius:20px;padding:14px;display:grid;gap:12px}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--chip);border-radius:99px;padding:4px}
+.modes button{min-height:44px;border-radius:99px;border:0;background:transparent;color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+.modes button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#scene{width:100%;height:auto;display:block;border-radius:12px;touch-action:none;background:#1c2f45}
+#scene.tell{cursor:crosshair}
+.ask,.tellc{display:grid;gap:8px}
+[hidden]{display:none!important}
+.qs{display:flex;flex-wrap:wrap;gap:6px}
+.q{min-height:40px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:500 14px Inter,sans-serif;cursor:pointer}
+form{display:flex;gap:8px}
+#qin{flex:1;min-height:46px;font-size:16px;padding:0 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.go{min-height:46px;padding:0 18px;border-radius:99px;border:0;background:var(--org);color:#10223a;font:600 15px Inter,sans-serif;cursor:pointer}
+button:focus-visible,input:focus-visible,#scene:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.out{background:var(--chip);border-radius:12px;padding:10px 14px;font-size:15px;min-height:72px}
+.out code{font-size:13px;color:var(--soft);display:block;margin-top:4px;overflow-wrap:anywhere}
+.out b.warn{color:#e0457b}
+.hint{font-size:13px;color:var(--soft)}
+.dirs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(14px,3vw,28px)}
+@media(max-width:760px){.dirs{grid-template-columns:minmax(0,1fr)}}
+.dir{background:var(--chip);border-radius:18px;padding:18px}
+.dir ol{margin:10px 0 0;padding-left:1.3em;display:grid;gap:6px}
+.lv{display:grid;gap:10px}
+.l{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--chip);border-radius:14px;padding:14px 16px}
+.l .n{font-family:Outfit,sans-serif;font-weight:700;font-size:24px}
+.l.s{opacity:.7}.l.s .n{color:var(--soft)}
+.l p{margin:2px 0 0;font-size:15px;color:var(--soft)}
+.l time{font-size:14px;font-weight:600;white-space:nowrap}
+.l.min{outline:2px solid var(--org)}
+@media(max-width:600px){.l{grid-template-columns:3em minmax(0,1fr)}.l time{grid-column:2}}
+.safe{background:var(--ink);color:var(--bg);border-radius:14px;padding:14px 16px;margin-top:12px}
+.two{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:6px 8px;border-bottom:1.5px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.st{display:inline-block;font-size:13px;font-weight:600;padding:1px 9px;border-radius:99px;white-space:nowrap}
+.st.h{background:var(--org);color:#10223a}.st.p{background:var(--ink);color:var(--bg)}.st.m{border:1.5px dashed var(--soft);color:var(--soft)}.st.t{border:1.5px solid var(--soft);color:var(--soft)}
+.risk{display:grid;gap:10px}
+.r{background:var(--chip);border-radius:14px;padding:12px 14px}
+.r b{display:block}.r span{font-size:14px;color:var(--soft)}
+.dark{background:var(--ink);color:var(--bg)}
+.dark .bar{background:color-mix(in srgb,var(--bg) 15%,transparent)}
+.score{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:760px){.score{grid-template-columns:minmax(0,1fr)}}
+.big{font-family:Outfit,sans-serif;font-size:clamp(64px,10vw,110px);font-weight:700;line-height:1}
+.big small{font-size:.3em;opacity:.7}
+.bars{display:grid;gap:12px}
+.b{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:12px;align-items:center;font-size:15px}
+.bar{height:14px;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--org);border-radius:99px}
+.note{font-size:14px;opacity:.8;max-width:70ch;margin-top:18px}
+</style>
+</head>
+<body>
+<section class="band hero"><div class="wrap">
+  <div>
+    <h1>Show-me laser</h1>
+    <p class="lede">Ask where something is and a laser dot lands on it. Steer the dot onto something and ask what it is. A vision-language model on our GX10 connects words to places on the table, in both directions.</p>
+    <div class="tags"><span class="tag o">Score 89 / 100</span><span class="tag">VLM grounding</span><span class="tag">Uses the control ring</span></div>
+  </div>
+  <div class="stage">
+    <div class="modes" role="group" aria-label="Direction">
+      <button id="mAsk" aria-pressed="true">Ask → it points</button>
+      <button id="mTell" aria-pressed="false">Point → it tells</button>
+    </div>
+    <svg id="scene" viewBox="0 0 600 360" tabindex="0" aria-label="Camera view of the table with the laser dot"></svg>
+    <div class="ask" id="askC">
+      <div class="qs" id="qs"></div>
+      <form id="f"><input id="qin" type="text" placeholder="Or type: where's my coffee?" aria-label="Ask where something is" autocomplete="off"><button class="go">Ask</button></form>
+    </div>
+    <div class="tellc" id="tellC" hidden>
+      <span class="hint">Drag on the picture (or use arrow keys) to steer the dot, as the ring would. Try steering onto the person.</span>
+      <button class="go" id="what">What is this?</button>
+    </div>
+    <div class="out" id="out" aria-live="polite"></div>
+    <span class="hint">Simulated: sample objects and answers; real timings will be measured on the GX10.</span>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>One rig, two directions</h2>
+  <div class="dirs">
+    <div class="dir"><h3>Ask → it points</h3><ol>
+      <li>You say or type what you want.</li>
+      <li>The camera frame and your question go to a VLM on the GX10 that can answer with a location (e.g. Qwen2.5-VL, Molmo, MiniCPM-V).</li>
+      <li>It returns a point in the image as JSON.</li>
+      <li>Calibration turns that pixel into pan and tilt angles.</li>
+      <li>The RDK X5 moves the servos; the dot lands on the object.</li></ol></div>
+    <div class="dir"><h3>Point → it tells</h3><ol>
+      <li>You steer the dot with the control ring (fallback: a joystick).</li>
+      <li>Tap the ring: the current servo angles are known.</li>
+      <li>The same calibration, run backwards, turns them into a pixel.</li>
+      <li>The VLM gets the frame plus that spot and describes the object.</li>
+      <li>The answer appears on screen (and is spoken, at L4).</li></ol></div>
+  </div>
+  <div class="safe"><b>Self-calibrating.</b> The rig sweeps about 16 angles, finds its own red dot in the camera each time, and fits pixel ↔ angle. Bumped the rig? Re-calibrate in 10 seconds.</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Build levels: ship each before the next</h2>
+  <div class="lv">
+    <div class="l"><span class="n">L0</span><div><b>Rig moves, camera finds the dot</b><p>Pan-tilt + laser go to commanded angles; red-dot detection on the X5.</p></div><time>12/18 night</time></div>
+    <div class="l"><span class="n">L1</span><div><b>Auto-calibration</b><p>Click anywhere on the screen and the dot goes there. Already a moving demo, no AI yet.</p></div><time>12/19 10:00</time></div>
+    <div class="l min"><span class="n">L2</span><div><b>Ask → it points + safety cutoff</b><p>Typed questions, VLM pointing, laser off near faces. The minimum showcase.</p></div><time>12/19 14:00</time></div>
+    <div class="l"><span class="n">L3</span><div><b>Point → it tells</b><p>Ring or joystick steers the dot; a tap asks the VLM what is there.</p></div><time>12/19 16:30</time></div>
+    <div class="l s"><span class="n">L4</span><div><b>Voice in and out</b><p>Speech-to-text and spoken answers on the GX10.</p></div><time>stretch</time></div>
+  </div>
+  <div class="safe"><b>Safety is not a stretch goal.</b> No public demo with the laser until the face cutoff works. Otherwise use a focused LED spotlight or a servo-driven pointer stick instead.</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div>
+    <h2>Parts</h2>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Part</th><th>Status</th><th>Job</th></tr></thead>
+      <tbody id="parts"></tbody>
+    </table></div>
+  </div>
+  <div>
+    <h2>Test these first</h2>
+    <div class="risk" id="risks"></div>
+  </div>
+</div></section>
+
+<section class="band dark"><div class="wrap score">
+  <div><div class="big">89<small> / 100</small></div><p>Our first guess against the official hardware-track weights. The highest of our candidates.</p></div>
+  <div>
+    <div class="bars" id="bars"></div>
+    <p class="note">Weak spot: the hardware itself is simple. The originality is language ↔ physical place in both directions, so show both, plus the self-calibration and live model output on screen.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const PARTS=[['XC4490 laser module','m','The pointer, lowest power available'],['2× MG90S / MG996 servo (+ PCA9685)','m','Pan-tilt (venue lab lends servos)'],['Camera next to the laser: X5 MIPI camera or 松果 CAM','p','Sees the table and the dot'],['RDK X5','h','Servos, dot detection, face cutoff'],['Ascent GX10','p','VLM pointing and describing, speech'],['Control ring or KY-023 joystick','m','Steers the dot in direction 2'],['Laptop screen, USB mic, speaker','t','Overlay, voice']];
+const STL={h:'In hand',p:'To pick up',m:'Maybe (kit / venue lab)',t:'Team-owned'};
+const RISKS=[['Can we get a laser (or LED) and 2 servos?','Kit or venue lab. Fallback pointer: LED spotlight or a pointer stick.'],['Does the VLM point accurately on a cluttered table?','20 photos of our table, 20 questions; count hits and time each call (target under 3 s).'],['Can the camera find the red dot reliably?','Brightness + red threshold on the X5 under the venue lighting.'],['Does calibration hold to about 2 cm?','Auto-calibrate, click 10 points, measure misses. Keep the camera close to the laser to avoid parallax.']];
+const SC=[['Originality',30,4],['Physically moves',30,5],['Buildable in time',25,4],['Crowd appeal',15,5]];
+const $=id=>document.getElementById(id);
+$('parts').innerHTML=PARTS.map(([n,s,j])=>`<tr><td>${n}</td><td><span class="st ${s}">${STL[s]}</span></td><td>${j}</td></tr>`).join('');
+$('risks').innerHTML=RISKS.map(([q,a])=>`<div class="r"><b>${q}</b><span>${a}</span></div>`).join('');
+$('bars').innerHTML=SC.map(([n,w,s])=>`<div class="b"><span>${n} · ${w}%</span><div class="bar"><i style="width:${s*20}%"></i></div><span>${s}/5</span></div>`).join('');
+
+const OBJ=[
+ {id:'cable',name:'USB-C cable',x:110,y:268,k:['usb','cable','c cable','charge','wire','线'],d:'A USB-C cable. Charges and flashes the ESP32 boards.',art:x=>`<path d="M60 290 C 90 230, 140 320, 170 250" stroke="#f2f4f7" stroke-width="7" fill="none" stroke-linecap="round"/><rect x="164" y="236" width="14" height="20" rx="3" fill="#8a9bb0"/>`},
+ {id:'servo',name:'MG996 servo',x:235,y:250,k:['servo','motor','turn','rotate','舵机','what can turn'],d:'MG996 metal-gear servo, about 10 kg·cm. Turns to a set angle; this rig uses two of them to aim the laser.',art:()=>`<rect x="205" y="232" width="60" height="34" rx="3" fill="#10223a"/><rect x="198" y="242" width="74" height="8" fill="#10223a"/><circle cx="250" cy="236" r="9" fill="#f2f4f7"/>`},
+ {id:'sonar',name:'HC-SR04 ultrasonic sensor',x:345,y:260,k:['distance','ultrasonic','measure','sonar','距离','超声'],d:'HC-SR04 ultrasonic sensor. Measures distance with sound pulses, about 2 cm to 4 m.',art:()=>`<rect x="305" y="244" width="80" height="32" rx="3" fill="#1d6b4f"/><circle cx="327" cy="260" r="12" fill="#c9d3de"/><circle cx="363" cy="260" r="12" fill="#c9d3de"/><circle cx="327" cy="260" r="6" fill="#5d6f84"/><circle cx="363" cy="260" r="6" fill="#5d6f84"/>`},
+ {id:'scissors',name:'Scissors',x:455,y:290,k:['cut','scissor','tape','剪'],d:'Scissors. For cutting tape, wire ties and cardboard for the mount.',art:()=>`<path d="M430 300 L490 270" stroke="#c9d3de" stroke-width="6" stroke-linecap="round"/><path d="M430 280 L490 300" stroke="#c9d3de" stroke-width="6" stroke-linecap="round"/><circle cx="422" cy="303" r="10" fill="none" stroke="#ff7a1a" stroke-width="5"/><circle cx="422" cy="277" r="10" fill="none" stroke="#ff7a1a" stroke-width="5"/>`},
+ {id:'cup',name:'Coffee cup',x:505,y:215,k:['coffee','cup','drink','mug','咖啡','杯'],d:'A coffee cup. Keep it away from the electronics.',art:()=>`<path d="M482 190 L528 190 L522 245 L488 245 Z" fill="#e8eef4"/><path d="M528 200 q16 4 0 26" stroke="#e8eef4" stroke-width="5" fill="none"/><ellipse cx="505" cy="190" rx="23" ry="5" fill="#6b4a33"/>`},
+ {id:'esp',name:'ESP32 board',x:175,y:205,k:['esp32','board','microcontroller','mcu','开发板','brain'],d:'ESP32 development board. Wi-Fi + Bluetooth microcontroller; the brain of the ring.',art:()=>`<rect x="140" y="192" width="70" height="26" rx="2" fill="#10223a"/><rect x="160" y="197" width="26" height="16" fill="#8a9bb0"/>${Array.from({length:8},(_,i)=>`<rect x="${144+i*8}" y="188" width="4" height="4" fill="#f5c400"/>`).join('')}`},
+ {id:'tape',name:'Roll of tape',x:405,y:205,k:['tape roll','stick','glue','胶带','tape'],d:'Electrical tape. Holds the ring and the mount together.',art:()=>`<ellipse cx="405" cy="205" rx="26" ry="18" fill="#10223a"/><ellipse cx="405" cy="205" rx="11" ry="7" fill="#2b4258"/>`}];
+const FACE={x:560,y:95,r:34};
+const Q=[["Where's the USB-C cable?",'cable'],['Something to cut tape with','scissors'],['The part that measures distance','sonar'],['Where is my coffee?','cup'],['What can turn the laser?','servo']];
+const st={mode:'ask',x:300,y:180,tx:300,ty:180,hit:null};
+const svg=$('scene');
+$('qs').innerHTML=Q.map(([t,id],i)=>`<button class="q" data-i="${i}">${t}</button>`).join('');
+function faceNear(x,y){return Math.hypot(x-FACE.x,y-FACE.y)<FACE.r+30}
+function angles(x,y){return {pan:Math.round((x-300)/300*45),tilt:Math.round((y-30)/330*50)}}
+function draw(){
+ const off=faceNear(st.x,st.y);
+ const a=angles(st.x,st.y);
+ svg.innerHTML=`
+ <rect width="600" height="160" fill="#1c2f45"/><rect y="150" width="600" height="210" fill="#8a6a4a"/><rect y="150" width="600" height="10" fill="#6e5238"/>
+ <rect x="40" y="20" width="150" height="100" rx="6" fill="#4fb3e8" opacity=".35"/>
+ <g><circle cx="${FACE.x}" cy="${FACE.y}" r="${FACE.r}" fill="#f0c9a8"/><rect x="${FACE.x-44}" y="${FACE.y+30}" width="88" height="60" rx="30" fill="#4a5d75"/><circle cx="${FACE.x-12}" cy="${FACE.y-4}" r="4" fill="#10223a"/><circle cx="${FACE.x+8}" cy="${FACE.y-4}" r="4" fill="#10223a"/></g>
+ ${off?`<rect x="${FACE.x-FACE.r-8}" y="${FACE.y-FACE.r-8}" width="${FACE.r*2+16}" height="${FACE.r*2+16}" fill="none" stroke="#e0457b" stroke-width="3" stroke-dasharray="6 5"/>`:''}
+ ${OBJ.map(o=>o.art()).join('')}
+ ${st.hit?`<circle cx="${st.hit.x}" cy="${st.hit.y}" r="40" fill="none" stroke="#ff7a1a" stroke-width="2" stroke-dasharray="5 6"/><text x="${st.hit.x}" y="${st.hit.y-46}" text-anchor="middle" font-size="15" font-weight="600" fill="#fff">${st.hit.name}</text>`:''}
+ <g transform="translate(300 18)"><rect x="-30" y="-10" width="60" height="16" rx="3" fill="#8a9bb0"/><g transform="rotate(${a.pan})"><rect x="-10" y="0" width="20" height="22" rx="4" fill="#10223a"/><rect x="-3" y="18" width="6" height="10" fill="#c0392b"/></g></g>
+ ${off?'':`<line x1="300" y1="44" x2="${st.x}" y2="${st.y}" stroke="#ff3b3b" stroke-width="1.5" opacity=".35"/><circle cx="${st.x}" cy="${st.y}" r="11" fill="#ff3b3b" opacity=".3"/><circle cx="${st.x}" cy="${st.y}" r="5" fill="#ff5a5a"/>`}
+ <rect x="8" y="${330}" width="190" height="24" rx="6" fill="#000" opacity=".55"/><text x="16" y="347" font-size="14" fill="#fff">pan ${a.pan}° · tilt ${a.tilt}°${off?' · LASER OFF':''}</text>`;
+}
+let anim=null;
+function moveTo(x,y,done){cancelAnimationFrame(anim);const sx=st.x,sy=st.y,t0=performance.now(),D=matchMedia('(prefers-reduced-motion: reduce)').matches?1:650;
+ const step=t=>{const k=Math.min(1,(t-t0)/D),e=1-(1-k)**3;st.x=sx+(x-sx)*e;st.y=sy+(y-sy)*e;draw();if(k<1)anim=requestAnimationFrame(step);else done&&done()};anim=requestAnimationFrame(step)}
+const ms=()=>900+Math.round(Math.random()*900);
+function out(html){$('out').innerHTML=html}
+function ask(text){
+ const t=text.toLowerCase();let best=null,bs=0;
+ OBJ.forEach(o=>{const s=o.k.reduce((a,k)=>a+(t.includes(k)?k.length:0),0);if(s>bs){bs=s;best=o}});
+ if(!best){st.hit=null;draw();out(`Couldn't find that on the table. <code>{"point": null, "reason": "no matching object"}</code>`);return}
+ const time=ms();out(`Looking… <code>VLM on GX10 · frame + "${text.replace(/[<>&"]/g,'')}"</code>`);
+ setTimeout(()=>{st.hit=best;moveTo(best.x,best.y,()=>{const a=angles(best.x,best.y);out(`Pointing at <b>${best.name}</b> · model ${(time/1000).toFixed(1)} s, servos 0.4 s<code>{"point": [${best.x}, ${best.y}], "label": "${best.name}"} → pan ${a.pan}°, tilt ${a.tilt}°</code>`)})},Math.min(time,700));
+}
+function what(){
+ if(faceNear(st.x,st.y)){out(`<b class="warn">Face detected: laser off.</b> The X5 runs face detection on every frame and cuts the laser before it reaches anyone.`);return}
+ let best=null,bd=1e9;OBJ.forEach(o=>{const d=Math.hypot(o.x-st.x,o.y-st.y);if(d<bd){bd=d;best=o}});
+ if(bd>55){st.hit=null;draw();out(`Nothing recognizable under the dot. <code>{"object": null}</code>`);return}
+ st.hit=best;draw();out(`${best.d}<code>spot (${Math.round(st.x)}, ${Math.round(st.y)}) → VLM describe · ${(ms()/1000).toFixed(1)} s</code>`)}
+function setMode(m){st.mode=m;$('mAsk').setAttribute('aria-pressed',m==='ask');$('mTell').setAttribute('aria-pressed',m==='tell');$('askC').hidden=m!=='ask';$('tellC').hidden=m!=='tell';svg.classList.toggle('tell',m==='tell');st.hit=null;draw();
+ out(m==='ask'?'Pick a question or type one. The dot will land on the answer.':'Steer the dot onto something, then press "What is this?".')}
+$('mAsk').addEventListener('click',()=>setMode('ask'));
+$('mTell').addEventListener('click',()=>setMode('tell'));
+$('qs').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)ask(Q[+b.dataset.i][0])});
+$('f').addEventListener('submit',e=>{e.preventDefault();const v=$('qin').value.trim();if(v)ask(v)});
+$('what').addEventListener('click',what);
+let drag=false;
+function pt(e){const r=svg.getBoundingClientRect();st.x=Math.max(10,Math.min(590,(e.clientX-r.left)/r.width*600));st.y=Math.max(40,Math.min(350,(e.clientY-r.top)/r.height*360));st.hit=null;draw()}
+svg.addEventListener('pointerdown',e=>{if(st.mode!=='tell')return;drag=true;svg.setPointerCapture(e.pointerId);cancelAnimationFrame(anim);pt(e)});
+svg.addEventListener('pointermove',e=>{if(drag)pt(e)});
+svg.addEventListener('pointerup',()=>drag=false);
+svg.addEventListener('keydown',e=>{if(st.mode!=='tell')return;const d={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,-15],ArrowDown:[0,15]}[e.key];if(d){e.preventDefault();st.x=Math.max(10,Math.min(590,st.x+d[0]));st.y=Math.max(40,Math.min(350,st.y+d[1]));st.hit=null;draw()}if(e.key===' '||e.key==='Enter'){e.preventDefault();what()}});
+function start(d){if(d&&(d.mode==='ask'||d.mode==='tell')){st.x=d.x??st.x;st.y=d.y??st.y;setMode(d.mode)}else{setMode('ask');ask(Q[0][0])}if(d&&typeof d.q==='string')$('qin').value=d.q}
+window.claude?.hot?.snapshot(()=>({mode:st.mode,x:st.x,y:st.y,q:$('qin').value}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "gripper-ui",
+      "runtimeExecutable": "/private/tmp/claude-501/s/930969710025/scratchpad/ht-venv/bin/python",
+      "runtimeArgs": [
+        "-u",
+        "edge/panthera/gripper_ui.py",
+        "--port",
+        "8765"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "cam-viewer",
+      "runtimeExecutable": "/private/tmp/claude-501/s/930969710025/scratchpad/ht-venv/bin/python",
+      "runtimeArgs": [
+        "-u",
+        "edge/pineacam/viewer.py",
+        "--cam",
+        "10.30.246.196",
+        "--port",
+        "8767"
+      ],
+      "port": 8767
+    },
+    {
+      "name": "workcell3d",
+      "runtimeExecutable": "/private/tmp/claude-501/s/930969710025/scratchpad/ht-venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8770",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/private/tmp/claude-501/s/930969710025/scratchpad/workcell3d"
+      ],
+      "port": 8770
+    }
+  ]
+}
