@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control ring</title>
+<meta name="claude:search" content="An interactive explainer for a hackathon hardware idea: a motion-sensing ring that rotates 3D models and controls the real device you point at by twisting your hand. Drag to point the hand at a camera mount, a lamp or a fan and twist to control it, then read how it works, build levels, the parts list, risks and score. Like a product concept page or a project pitch one-pager.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f1fa);--soft:light-dark(#4a5d75,#9fb3c8);
+--band:light-dark(#4fb3e8,#123a5c);--card:light-dark(#ffffff,#10233a);--chip:light-dark(#f2f7fb,#132b45);--line:light-dark(#d9e4ee,#223a55);
+--org:#ff7a1a;--table:light-dark(#e6f3fb,#0f2c47)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(36px,5vw,52px)}h2{font-size:clamp(26px,3vw,34px);margin-bottom:18px}h3{font-size:19px;margin-bottom:6px}
+.hero{background:var(--band)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.lede{font-size:18px;margin:14px 0 18px;max-width:46ch}
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tag{background:var(--card);border-radius:99px;padding:4px 12px;font-size:14px;font-weight:500}
+.tag.o{background:var(--org);color:#10223a}
+.stage{background:var(--card);border-radius:20px;padding:14px}
+#sim{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair;border-radius:12px;background:var(--table)}
+.ctl{display:grid;grid-template-columns:auto minmax(0,1fr) 3.5em;gap:8px 12px;align-items:center;margin-top:12px;font-size:15px}
+.ctl output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--org)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:6px}
+button{min-height:44px;padding:0 18px;border-radius:99px;border:0;background:var(--ink);color:var(--bg);font:600 15px Inter,sans-serif;cursor:pointer}
+button:focus-visible,input:focus-visible,#sim:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.read{font-size:14px;color:var(--soft)}.read b{color:var(--ink)}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;counter-reset:s}
+.step{background:var(--chip);border-radius:16px;padding:16px}
+.step .k{font-size:13px;font-weight:600;color:var(--org)}
+.step p{margin:4px 0 0;font-size:15px}
+.lv{display:grid;gap:10px}
+.l{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--chip);border-radius:14px;padding:14px 16px}
+.l .n{font-family:Outfit,sans-serif;font-weight:700;font-size:24px}
+.l.s{opacity:.7}.l.s .n{color:var(--soft)}
+.l p{margin:2px 0 0;font-size:15px;color:var(--soft)}
+.l time{font-size:14px;font-weight:600;white-space:nowrap}
+.l.min{outline:2px solid var(--org)}
+@media(max-width:600px){.l{grid-template-columns:3em minmax(0,1fr)}.l time{grid-column:2}}
+.two{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:6px 8px;border-bottom:1.5px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.st{display:inline-block;font-size:13px;font-weight:600;padding:1px 9px;border-radius:99px;white-space:nowrap}
+.st.h{background:var(--org);color:#10223a}.st.p{background:var(--ink);color:var(--bg)}.st.m{border:1.5px dashed var(--soft);color:var(--soft)}
+.risk{display:grid;gap:10px}
+.r{background:var(--chip);border-radius:14px;padding:12px 14px}
+.r b{display:block}.r span{font-size:14px;color:var(--soft)}
+.dark{background:var(--ink);color:var(--bg)}
+.dark .bar{background:color-mix(in srgb,var(--bg) 15%,transparent)}
+.score{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:760px){.score{grid-template-columns:minmax(0,1fr)}}
+.big{font-family:Outfit,sans-serif;font-size:clamp(64px,10vw,110px);font-weight:700;line-height:1}
+.big small{font-size:.3em;opacity:.7}
+.bars{display:grid;gap:12px}
+.b{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:12px;align-items:center;font-size:15px}
+.bar{height:14px;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--org);border-radius:99px}
+.note{font-size:14px;opacity:.8;max-width:70ch;margin-top:18px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<section class="band hero"><div class="wrap">
+  <div>
+    <h1>Control ring</h1>
+    <p class="lede">Point at a device and twist your hand. A ring on your finger knows which way you're pointing and how you're turning, and drives the real thing you point at: no app, no screen.</p>
+    <div class="tags"><span class="tag o">Score 86 / 100</span><span class="tag">硬核实用派</span><span class="tag">Minimum: ring + 3D model + camera mount</span></div>
+  </div>
+  <div class="stage">
+    <svg id="sim" viewBox="0 0 600 380" tabindex="0" aria-label="Simulation: drag to point the hand at a device"></svg>
+    <div class="ctl">
+      <label for="yaw">Point</label><input id="yaw" type="range" min="-70" max="70" value="-38"><output id="yawO"></output>
+      <label for="roll">Twist</label><input id="roll" type="range" min="-90" max="90" value="30"><output id="rollO"></output>
+    </div>
+    <div class="row"><span class="read" id="read"></span><button id="flick">Flick (toggle)</button></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>How a twist becomes motion</h2>
+  <div class="flow">
+    <div class="step"><span class="k">On the finger</span><h3>Sense</h3><p>A 6-axis motion sensor plus a compass on a thumb-sized ESP32-S3, read 200 times a second.</p></div>
+    <div class="step"><span class="k">On the ring</span><h3>Fuse</h3><p>Sensor fusion (Madgwick) turns raw readings into one clean 3D orientation; the compass stops the heading drifting.</p></div>
+    <div class="step"><span class="k">Over Wi-Fi</span><h3>Send</h3><p>About 100 updates a second over UDP. A touch pad works as a clutch, so the ring ignores you until you hold it.</p></div>
+    <div class="step"><span class="k">Selector</span><h3>Pick</h3><p>Each device's direction is saved once. The device closest to where you point gets selected, with a margin so it doesn't flicker.</p></div>
+    <div class="step"><span class="k">At the device</span><h3>Act</h3><p>Twist sets a value (angle, brightness, speed); a quick flick toggles on/off. Target under 50 ms from hand to motion.</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Build levels: ship each before the next</h2>
+  <div class="lv">
+    <div class="l"><span class="n">L0</span><div><b>Ring → 3D model</b><p>Orientation streams to a browser; a 3D model turns with your hand. Proves fusion and wireless.</p></div><time>12/18 night</time></div>
+    <div class="l min"><span class="n">L1</span><div><b>Physical twin</b><p>A 2-servo pan-tilt mount holding the 松果 CAM copies the ring. Covers "physically moves". A valid entry on its own.</p></div><time>12/19 12:00</time></div>
+    <div class="l"><span class="n">L2</span><div><b>Point to select</b><p>Lamp, fan and camera mount: point at one, twist or flick to control it. This is the original part.</p></div><time>12/19 16:00</time></div>
+    <div class="l s"><span class="n">L3</span><div><b>Camera confirms the target</b><p>The RDK X5 sees a marker on each device plus your hand, so selection works anywhere in the room.</p></div><time>stretch</time></div>
+    <div class="l s"><span class="n">L4</span><div><b>"Turn that up"</b><p>Speech on the GX10 merged with pointing: words say what, the ring says which.</p></div><time>stretch</time></div>
+  </div>
+  <p class="read" style="margin-top:12px">Baseline submission 12/19 17:30 is whichever level is solid. Hard deadline 18:30.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div>
+    <h2>Parts</h2>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Part</th><th>Status</th><th>Job</th></tr></thead>
+      <tbody id="parts"></tbody>
+    </table></div>
+  </div>
+  <div>
+    <h2>Test these first</h2>
+    <div class="risk" id="risks"></div>
+  </div>
+</div></section>
+
+<section class="band dark"><div class="wrap score">
+  <div><div class="big">86<small> / 100</small></div><p>Our first guess against the official hardware-track weights.</p></div>
+  <div>
+    <div class="bars" id="bars"></div>
+    <p class="note">Weak spot: motion-sensing rings already exist. The score depends on L2, pointing at several real devices, not just the 3D model.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const PARTS=[['XIAO ESP32-S3 or smallest ESP32-S3','m','Ring brain, fusion, Wi-Fi'],['ICM-20602 / MPU6050 motion sensor','m','Hand orientation'],['QMC5883L compass','m','Stops heading drift; needed for pointing'],['TTP223 touch pad','m','Clutch and click'],['80–200 mAh LiPo + TP4056','m','Ring power'],['2× SG90 / MG90S servo','m','Pan-tilt twin (venue lab lends servos)'],['松果 CAM','p','Rides the pan-tilt; its view proves it follows'],['WS2812 LEDs + ESP32','m','Controllable lamp'],['KY-019 relay + small fan','m','Controllable on/off device'],['RDK X5','h','L3 pointing by camera; can drive servos'],['Ascent GX10','p','L4 voice only']];
+const STL={h:'In hand',p:'To pick up',m:'Maybe (kit / venue lab)'};
+const RISKS=[['Do we have an ESP32-S3, a 6-axis sensor and a small LiPo?','Open the kit, ask the venue lab. Everything depends on this.'],['Is fusion stable enough to drive servos without jitter?','Breadboard ESP32 + MPU6050, print yaw / pitch / roll, wave it.'],['Does ESP32 Wi-Fi (2.4 GHz only) work at the venue?','Organizers ask to avoid 2.4 GHz hotspots. Send UDP to a laptop, time it. Fallback: BLE.'],['Do servos reset the ESP32 when they move?','Give servos their own 5 V supply, share ground.']];
+const SC=[['Originality',30,4],['Physically moves',30,5],['Buildable in time',25,4],['Crowd appeal',15,4]];
+const $=id=>document.getElementById(id);
+$('parts').innerHTML=PARTS.map(([n,s,j])=>`<tr><td>${n}</td><td><span class="st ${s}">${STL[s]}</span></td><td>${j}</td></tr>`).join('');
+$('risks').innerHTML=RISKS.map(([q,a])=>`<div class="r"><b>${q}</b><span>${a}</span></div>`).join('');
+$('bars').innerHTML=SC.map(([n,w,s])=>`<div class="b"><span>${n} · ${w}%</span><div class="bar"><i style="width:${s*20}%"></i></div><span>${s}/5</span></div>`).join('');
+
+const svg=$('sim'),NS='http://www.w3.org/2000/svg';
+const H={x:300,y:340};
+const DEV=[{id:'cam',name:'Camera mount',a:-45},{id:'lamp',name:'Lamp',a:0},{id:'fan',name:'Fan',a:45}];
+DEV.forEach(d=>{const r=Math.PI/180*d.a;d.x=H.x+Math.sin(r)*230;d.y=H.y-Math.cos(r)*230});
+const st={yaw:-38,roll:30,cam:0,lamp:.5,fan:false,fanSpd:.5,sel:null,spin:0};
+function selected(){let best=null,bd=99;DEV.forEach(d=>{const dd=Math.abs(d.a-st.yaw);if(dd<bd){bd=dd;best=d}});return bd<=(st.sel===best?.id?22:16)?best:null}
+function draw(){
+ const s=selected();st.sel=s?.id||null;
+ const v=(st.roll+90)/180;
+ if(s?.id==='cam')st.cam=st.roll*.9;
+ if(s?.id==='lamp')st.lamp=v;
+ if(s?.id==='fan')st.fanSpd=v;
+ const yr=Math.PI/180*st.yaw,ex=H.x+Math.sin(yr)*300,ey=H.y-Math.cos(yr)*300;
+ const ring=(d)=>st.sel===d.id?`<circle cx="${d.x}" cy="${d.y}" r="54" fill="none" stroke="#ff7a1a" stroke-width="4"/>`:'';
+ const cam=DEV[0],lamp=DEV[1],fan=DEV[2];
+ const blades=[0,120,240].map(a=>`<ellipse cx="0" cy="-17" rx="7" ry="16" transform="rotate(${a+st.spin})" fill="#4fb3e8"/>`).join('');
+ svg.innerHTML=`
+ <path d="M${H.x} ${H.y} L${ex} ${ey}" stroke="#ff7a1a" stroke-width="3" stroke-dasharray="8 8" opacity="${st.sel?1:.45}"/>
+ ${DEV.map(ring).join('')}
+ <g transform="translate(${cam.x} ${cam.y})"><ellipse cx="0" cy="30" rx="34" ry="6" fill="#000" opacity=".12"/><rect x="-22" y="8" width="44" height="18" rx="4" fill="#8a9bb0"/>
+  <g transform="rotate(${st.cam})"><rect x="-6" y="-8" width="12" height="20" fill="#5d6f84"/><rect x="-26" y="-34" width="52" height="30" rx="7" fill="#e8eef4" stroke="#b9c6d3" stroke-width="2"/><circle cx="0" cy="-19" r="9" fill="#10223a"/><circle cx="0" cy="-19" r="4" fill="#4fb3e8"/><path d="M0 -34 L-30 -95 L30 -95 Z" fill="#4fb3e8" opacity=".18"/></g></g>
+ <g transform="translate(${lamp.x} ${lamp.y})"><circle r="${30+st.lamp*30}" fill="#ffd24a" opacity="${.12+st.lamp*.5}"/><circle r="24" fill="#10223a"/>${Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return `<circle cx="${Math.cos(a)*17}" cy="${Math.sin(a)*17}" r="4" fill="${st.lamp>.05?'#ffd24a':'#3a4a5e'}" opacity="${.3+st.lamp*.7}"/>`}).join('')}</g>
+ <g transform="translate(${fan.x} ${fan.y})"><ellipse cx="0" cy="34" rx="30" ry="6" fill="#000" opacity=".12"/><circle r="30" fill="none" stroke="#8a9bb0" stroke-width="4"/>${blades}<circle r="6" fill="#10223a"/><circle cx="22" cy="24" r="5" fill="${st.fan?'#4fe39a':'#c0392b'}"/></g>
+ ${DEV.map(d=>`<text x="${d.x}" y="${d.y+(d.id==='lamp'?72:62)}" text-anchor="middle" font-size="16" font-weight="600" fill="currentColor">${d.name}</text>`).join('')}
+ <g transform="translate(${H.x} ${H.y}) rotate(${st.yaw})"><rect x="-26" y="-20" width="52" height="56" rx="20" fill="#f0c9a8"/><rect x="-9" y="-72" width="18" height="60" rx="9" fill="#f0c9a8"/>
+  <g transform="translate(0 -30)"><rect x="-13" y="-7" width="26" height="14" rx="4" fill="#10223a"/><rect x="-${4+Math.abs(st.roll)/12}" y="-3" width="${8+Math.abs(st.roll)/6}" height="6" rx="2" fill="#ff7a1a"/></g></g>`;
+ svg.style.color=getComputedStyle(document.body).color;
+ $('yawO').textContent=st.yaw+'°';$('rollO').textContent=st.roll+'°';
+ const val=s?.id==='cam'?`angle ${Math.round(st.cam)}°`:s?.id==='lamp'?`brightness ${Math.round(st.lamp*100)}%`:s?.id==='fan'?(st.fan?`speed ${Math.round(st.fanSpd*100)}%`:'off: flick to start'):'';
+ $('read').innerHTML=s?`Selected <b>${s.name}</b> · ${val}`:'Nothing selected: point closer to a device';
+}
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last=0;function tick(t){if(st.fan&&!reduce){st.spin=(st.spin+(t-last)*.25*(.3+st.fanSpd))%360;draw()}last=t;requestAnimationFrame(tick)}requestAnimationFrame(tick);
+function setYaw(v){st.yaw=Math.max(-70,Math.min(70,Math.round(v)));$('yaw').value=st.yaw;draw();snap()}
+$('yaw').addEventListener('input',e=>{st.yaw=+e.target.value;draw();snap()});
+$('roll').addEventListener('input',e=>{st.roll=+e.target.value;draw();snap()});
+$('flick').addEventListener('click',()=>{if(st.sel==='fan')st.fan=!st.fan;else if(st.sel==='lamp')st.lamp=st.lamp>.05?0:1;else if(st.sel==='cam')st.roll=0;$('roll').value=st.roll;draw();snap()});
+let drag=false;
+function pt(e){const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*600,y=(e.clientY-r.top)/r.height*380;setYaw(Math.atan2(x-H.x,H.y-y)*180/Math.PI)}
+svg.addEventListener('pointerdown',e=>{drag=true;svg.setPointerCapture(e.pointerId);pt(e)});
+svg.addEventListener('pointermove',e=>{if(drag)pt(e)});
+svg.addEventListener('pointerup',()=>drag=false);
+svg.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')setYaw(st.yaw-5);if(e.key==='ArrowRight')setYaw(st.yaw+5)});
+function snap(){}
+function start(d){if(d&&typeof d.yaw==='number'){Object.assign(st,d);$('yaw').value=st.yaw;$('roll').value=st.roll}draw()}
+window.claude?.hot?.snapshot(()=>({yaw:st.yaw,roll:st.roll,fan:st.fan,lamp:st.lamp,cam:st.cam}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

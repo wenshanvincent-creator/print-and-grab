@@ -1,0 +1,13 @@
+{
+ "_note": "Working area in the camera image (x0, y0, x1, y1 px at 'size'): pad, box and the arm. Vision ignores everything outside; the viewer shows only this. Redo after moving the camera.",
+ "size": [
+  1280,
+  720
+ ],
+ "rect": [
+  250,
+  0,
+  890,
+  460
+ ]
+}

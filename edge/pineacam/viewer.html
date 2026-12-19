@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>松果相机实时画面</title>
+<style>
+:root{--bg:#0f1418;--panel:#182027;--line:#26313a;--ink:#e8eef2;--dim:#8a9aa6;--ok:#3ccf8e;--bad:#ff5d5d;--warn:#ffb547;--acc:#4fb3e8}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"PingFang SC","Helvetica Neue",sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:0}
+main{position:relative;display:grid;place-items:center;background:#000;overflow:hidden}
+main img{max-width:100%;max-height:100vh;display:block}
+main.cal img{cursor:crosshair;outline:2px solid var(--warn)}
+#crop.on{overflow:hidden;width:min(100%,calc(100vh * var(--ar)))}
+#crop.on img{max-width:none;max-height:none}
+#empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--dim);padding:24px}
+#empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+#badge{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:8px;font-variant-numeric:tabular-nums}
+#badge i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-right:6px;vertical-align:1px}
+#badge.live i{background:var(--ok)}#badge.stale i{background:var(--warn)}
+#tabs{position:absolute;top:12px;right:12px;display:flex;gap:6px}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:18px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+h1{font-size:18px;margin:0}
+h2{font-size:13px;color:var(--dim);font-weight:500;margin:0 0 8px}
+.row{display:flex;gap:8px}
+input{flex:1;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:16px}
+button{background:#22303a;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:14px;cursor:pointer;min-height:40px}
+button:hover{border-color:var(--acc)}button.main{background:var(--acc);color:#04202e;border-color:var(--acc);font-weight:600}
+button.on{background:var(--acc);color:#04202e}
+button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#msg{color:var(--dim);font-size:13px;min-height:1.5em;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+@media(max-width:760px){body{grid-template-columns:1fr;grid-template-rows:auto auto}main{min-height:56vw}aside{border-left:0}}
+</style>
+</head>
+<body>
+<main>
+  <div id="crop"><img id="view" alt=""></div>
+  <div id="empty"><div><b>还没有画面</b>检查相机是否开机、IP 是否正确，然后点“启动相机出图”。</div></div>
+  <div id="badge"><i></i><span id="bt">连接中…</span></div>
+  <svg id="marks" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
+  <div id="tabs"><button id="tLive" class="on">实时</button><button id="tDet">识别结果</button></div>
+</main>
+<aside>
+  <h1>松果相机</h1>
+  <section>
+    <h2>相机 IP</h2>
+    <form class="row" id="ipf"><input id="ip" inputmode="decimal" autocomplete="off"><button>连接</button></form>
+  </section>
+  <section>
+    <h2>相机端出图服务</h2>
+    <div class="grid"><button id="start" class="main">启动相机出图</button><button id="stop">停止</button></div>
+  </section>
+  <section>
+    <h2>垫子标定（相机移动后做一次）</h2>
+    <button id="cal" style="width:100%">点击标定垫子四角</button>
+    <p id="calhint" style="color:var(--warn);font-size:13px;margin:8px 0 0" hidden></p>
+  </section>
+  <section>
+    <h2>操作</h2>
+    <div class="grid"><button id="det" class="main">识别零件</button><button id="save">保存快照</button></div>
+  </section>
+  <div id="msg"></div>
+  <section id="res" hidden>
+    <h2>识别结果（垫子坐标，cm）</h2>
+    <table><thead><tr><th>#</th><th>颜色</th><th>位置</th><th>尺寸</th></tr></thead><tbody id="rows"></tbody></table>
+    <p id="binl" style="color:var(--dim);font-size:13px;margin:8px 0 0"></p>
+  </section>
+</aside>
+<script>
+{
+const $=id=>document.getElementById(id);
+const view=$('view'),msg=t=>$('msg').textContent=t||'';
+let mode='live',lastN=-1,loading=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const colors={red:'#ff5d5d',blue:'#4f8cff',green:'#3ccf8e',yellow:'#ffd23f',orange:'#ff9a3c',purple:'#b07cff',white:'#eee',black:'#555'};
+function setMode(m){mode=m;$('tLive').classList.toggle('on',m==='live');$('tDet').classList.toggle('on',m==='det');
+  if(m==='det'){view.src='/det.jpg?'+Date.now()}else{lastN=-1}}
+$('tLive').onclick=()=>setMode('live');$('tDet').onclick=()=>setMode('det');
+view.onload=()=>{loading=false;$('empty').hidden=true};view.onerror=()=>{loading=false};
+async function tick(){
+  try{
+    const s=await (await fetch('/status')).json();
+    if(document.activeElement!==$('ip'))$('ip').value=s.cam;
+    const b=$('badge');
+    if(s.err&&!(s.age<5)){b.className='';$('bt').textContent='连不上 '+s.cam}
+    else if(s.age!=null&&s.age<3){b.className='live';$('bt').textContent=s.fps>0?`实时 · ${s.fps.toFixed(1)} fps`:'实时'}
+    else if(s.age!=null){b.className='stale';$('bt').textContent=`画面停在 ${Math.round(s.age)} 秒前`}
+    else{b.className='';$('bt').textContent='等待画面…'}
+    if(s.busy)msg(s.busy+'中…');else if(s.last_action&&$('msg').dataset.a!==s.last_action){$('msg').dataset.a=s.last_action;msg(s.last_action)}
+    if(mode==='det'){b.className='stale';$('bt').textContent='识别结果（静止图）· 点「实时」回到画面'}
+    if(mode==='live'&&(!cal||!view.naturalWidth)&&s.n!==lastN&&s.n>0&&!loading){lastN=s.n;loading=true;view.src='/frame.jpg?'+s.n}
+    if(!s.n)$('empty').hidden=false;
+  }catch(e){$('bt').textContent='查看器服务没在运行'}
+}
+// ---- working-area crop (crop.json); full frame while calibrating ----
+let CROP=null;
+fetch('/crop.json').then(r=>r.ok?r.json():null).then(c=>{CROP=c;applyCrop()}).catch(()=>{});
+function applyCrop(){
+  const d=$('crop'),on=!!CROP&&!cal;d.classList.toggle('on',on);
+  if(!on){d.style.aspectRatio='';view.style.width=view.style.marginLeft=view.style.marginTop='';return}
+  const [W,H]=CROP.size,[x0,y0,x1,y1]=CROP.rect,cw=x1-x0,ch=y1-y0;
+  d.style.setProperty('--ar',cw/ch);d.style.aspectRatio=cw+'/'+ch;
+  view.style.width=W/cw*100+'%';view.style.marginLeft=-x0/cw*100+'%';view.style.marginTop=-y0/cw*100+'%';
+}
+setInterval(tick,250);tick();
+$('ipf').onsubmit=async e=>{e.preventDefault();await fetch('/cam?ip='+encodeURIComponent($('ip').value),{method:'POST'});lastN=-1;msg('已切换到 '+$('ip').value)};
+$('start').onclick=()=>{fetch('/stream/start',{method:'POST'});msg('启动出图中…（约 5 秒）')};
+$('stop').onclick=()=>{fetch('/stream/stop',{method:'POST'});msg('停止中…')};
+$('save').onclick=async()=>{const r=await (await fetch('/save',{method:'POST'})).json();msg(r.path?'已保存到 '+r.path:r.error)};
+// ---- pad corner calibration: same order as the arm touch calibration ----
+const ORDER=[['TL','左上'],['TR','右上'],['BL','左下'],['BR','右下']];
+let cal=null;
+function drawMarks(){
+  const svg=$('marks'),r=view.getBoundingClientRect(),m=document.querySelector('main').getBoundingClientRect();
+  svg.innerHTML=(cal?cal.pts:[]).map((p,i)=>{const x=r.left-m.left+p[0]/view.naturalWidth*r.width,y=r.top-m.top+p[1]/view.naturalHeight*r.height;
+    return `<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#ffb547" stroke-width="3"/><text x="${x+10}" y="${y-8}" fill="#ffb547" font-size="15" font-weight="700">${ORDER[i][1]}</text>`}).join('');
+}
+function calHint(){const h=$('calhint');h.hidden=!cal;if(cal)h.textContent=cal.pts.length<4?`请在画面上点垫子的「${ORDER[cal.pts.length][1]}」角（站在机械臂这边看：上 = 离机械臂远的一侧）`:'';}
+$('cal').onclick=()=>{
+  if(cal){cal=null;document.querySelector('main').classList.remove('cal');$('cal').textContent='点击标定垫子四角';calHint();drawMarks();applyCrop();return}
+  setMode('live');cal={pts:[]};document.querySelector('main').classList.add('cal');$('cal').textContent='取消标定';applyCrop();calHint();drawMarks();
+};
+view.addEventListener('click',async e=>{
+  if(!cal)return;
+  const r=view.getBoundingClientRect();
+  cal.pts.push([(e.clientX-r.left)/r.width*view.naturalWidth,(e.clientY-r.top)/r.height*view.naturalHeight]);
+  drawMarks();calHint();
+  if(cal.pts.length===4){
+    const corners={};ORDER.forEach(([k],i)=>corners[k]=cal.pts[i]);
+    const res=await fetch('/padcal',{method:'POST',body:JSON.stringify({corners,size:[view.naturalWidth,view.naturalHeight]})});
+    msg(res.ok?'垫子四角已保存，之后识别都用这个位置':'保存失败');
+    cal=null;document.querySelector('main').classList.remove('cal');$('cal').textContent='重新标定垫子四角';calHint();applyCrop();
+    setTimeout(()=>{$('marks').innerHTML='';},2500);
+  }
+});
+addEventListener('resize',drawMarks);
+$('det').onclick=async()=>{
+  $('det').disabled=true;msg('识别中…');
+  try{
+    const d=await (await fetch('/detect',{method:'POST'})).json();
+    if(d.error){msg('识别失败：'+d.error);return}
+    $('rows').innerHTML=(d.parts||[]).map(p=>`<tr><td>${esc(p.id)}</td><td><span class="dot" style="background:${colors[p.color]||'#999'}"></span>${esc(p.color)}</td><td>(${esc(p.table_cm[0])}, ${esc(p.table_cm[1])})</td><td>${esc(p.length_cm)}×${esc(p.width_cm)}</td></tr>`).join('')||'<tr><td colspan="4">垫子上没有找到零件</td></tr>';
+    const bn=(d.bins||[])[0];$('binl').textContent=(bn?`纸盒中心 (${bn.table_cm.join(', ')}) cm · `:'没找到纸盒 · ')+'垫子：'+({cached:'被挡住，用上次位置',manual:'手动标定的四角'}[d.pad_source]||'自动检测');
+    $('res').hidden=false;msg(`找到 ${(d.parts||[]).length} 个零件`);setMode('det');
+  }catch(e){msg('识别失败')}finally{$('det').disabled=false}
+};
+}
+</script>
+</body>
+</html>

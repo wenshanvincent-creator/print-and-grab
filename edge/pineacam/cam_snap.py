@@ -10,7 +10,8 @@ from maix import camera, image
 w, h = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (2560, 1440)
 out = sys.argv[3] if len(sys.argv) > 3 else "/root/snap.jpg"
 cam = camera.Camera(w, h, image.Format.FMT_YVU420SP)
-for _ in range(25):  # let auto-exposure / white balance settle
+SETTLE = int(sys.argv[4]) if len(sys.argv) > 4 else 25
+for _ in range(SETTLE):  # let auto-exposure / white balance settle
     img = cam.read()
 img.to_format(image.Format.FMT_JPEG).save(out)
 print("OK", w, h, out, flush=True)

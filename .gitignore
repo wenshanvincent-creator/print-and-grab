@@ -24,3 +24,4 @@ dist/
 .idea/
 .claude/settings.local.json
 edge/panthera/.channel
+.claude/worktrees/

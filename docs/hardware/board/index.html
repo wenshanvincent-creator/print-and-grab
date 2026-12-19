@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware bench</title>
+<meta name="claude:search" content="A visual parts bench of the hackathon team's hardware: main AI devices drawn as cards plus a searchable, filterable catalog of 184 STACK ANYWAY electronics modules grouped by what they do. Click parts into a combo tray or deal a random hand, then copy a ready-made brainstorm prompt. Like a parts drawer or a card deck for idea generation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f1fa);--soft:light-dark(#4a5d75,#9fb3c8);
+--sky:#4fb3e8;--skyband:light-dark(#4fb3e8,#123a5c);--onsky:light-dark(#10223a,#e8f1fa);
+--org:#ff7a1a;--card:light-dark(#ffffff,#10233a);--line:light-dark(#d9e4ee,#223a55);--chip:light-dark(#f2f7fb,#132b45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);font-weight:600}
+.top{background:var(--skyband);color:var(--onsky)}
+.lede{max-width:62ch;margin:10px 0 24px;font-size:17px}
+.devs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px}
+.dev{background:var(--card);color:var(--ink);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px;border:2px solid transparent;cursor:pointer;text-align:left;font:inherit}
+.dev:focus-visible,.m:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.dev.on{border-color:var(--org)}
+.dev svg{width:100%;height:auto;aspect-ratio:2/1;display:block}
+.dev b{font-family:Outfit,sans-serif;font-size:19px;font-weight:600;line-height:1.15}
+.dev .zh{font-size:13px;color:var(--soft)}
+.dev p{margin:0;font-size:14px}
+.dev .spec{font-size:13px;color:var(--soft)}
+.dev.pend{opacity:.62}
+.st{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;align-self:flex-start}
+.st.hand{background:var(--org);color:#10223a}
+.st.pick{background:#10223a;color:#fff}
+.st.pend{background:transparent;border:1.5px dashed currentColor}
+:root:not([data-theme=light]) .st.pick{background:light-dark(#10223a,#e8f1fa);color:light-dark(#fff,#10223a)}
+.tier{font-size:13px;font-weight:600;color:var(--org)}
+.tray{background:var(--ink);color:var(--bg)}
+.tray h2{color:var(--bg)}
+.trow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button.b{min-height:44px;padding:0 18px;border-radius:99px;border:0;font:600 15px Inter,sans-serif;cursor:pointer;background:var(--bg);color:var(--ink)}
+button.b.pri{background:var(--org);color:#10223a}
+.picks{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;min-height:44px}
+.pk{display:inline-flex;align-items:center;gap:8px;background:color-mix(in srgb,var(--bg) 12%,transparent);border:1px solid color-mix(in srgb,var(--bg) 30%,transparent);border-radius:99px;padding:6px 6px 6px 14px;font-size:15px}
+.pk button{width:30px;height:30px;border-radius:50%;border:0;background:var(--bg);color:var(--ink);cursor:pointer;font-size:16px;line-height:1}
+.empty{opacity:.75;font-size:15px;align-self:center}
+.prompt{background:color-mix(in srgb,var(--bg) 8%,transparent);border-radius:12px;padding:14px 16px;font-size:15px;white-space:pre-wrap;margin:0}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.f{min-height:40px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:500 14px Inter,"Noto Sans SC",sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+.f.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.f i,.m i{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+#q{width:100%;max-width:420px;min-height:46px;font-size:16px;padding:0 16px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:8px}
+.m{display:flex;gap:10px;align-items:flex-start;text-align:left;background:var(--chip);border:1.5px solid transparent;border-radius:12px;padding:10px 12px;font:14px/1.35 Inter,"Noto Sans SC",sans-serif;color:var(--ink);cursor:pointer;min-height:44px}
+.m i{margin-top:5px}
+.m small{display:block;color:var(--soft);font-size:13px}
+.m.on{border-color:var(--org);background:color-mix(in srgb,var(--org) 14%,var(--chip))}
+.note{font-size:14px;color:var(--soft);max-width:75ch}
+.cnt{font-size:13px;opacity:.7}
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between}
+</style>
+</head>
+<body>
+<section class="band top"><div class="wrap">
+  <h1>Hardware bench</h1>
+  <p class="lede">Everything 你说得队 can build with, laid out like a parts drawer. Click any device or module to drop it in the combo tray, or deal a random hand, then ask: what can these do together that none can alone?</p>
+  <div class="devs" id="devs"></div>
+</div></section>
+
+<section class="band tray"><div class="wrap">
+  <div class="trow">
+    <h2>Combo tray</h2>
+    <div class="btns">
+      <button class="b pri" id="deal">Deal a hand</button>
+      <button class="b" id="copy">Copy brainstorm prompt</button>
+      <button class="b" id="clear">Clear</button>
+    </div>
+  </div>
+  <div class="picks" id="picks"></div>
+  <pre class="prompt" id="prompt"></pre>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="head">
+    <div><h2>STACK ANYWAY catalog</h2><span class="cnt" id="cnt"></span></div>
+    <input id="q" type="search" placeholder="Search: servo, 温度, OLED, MQ…" aria-label="Search modules">
+  </div>
+  <div class="filters" id="filters"></div>
+  <div class="grid" id="list"></div>
+  <p class="note">Our boxed kit is the 45-in-1 subset of this 184-module catalog, and part of it must be returned. Until the exact 45 are logged in docs/hardware/inventory.md, treat any module here as "maybe". The venue hardware lab (Zone C) also lends MCU boards, sensors and servos.</p>
+</div></section>
+
+<script>
+{
+const MODS=[{"n":"GY-530-VL53L0XV2激光测距模块","r":"sense","s":"测距"},{"n":"红外测距传感器GP2YOA21YKOF","r":"sense","s":"测距"},{"n":"KY-050 HC-SR04超声波模块","r":"sense","s":"超声波测距"},{"n":"HX711称重模块","r":"sense","s":"称重"},{"n":"KY-036 Metal-touch sensor","r":"sense","s":"触摸"},{"n":"KY-003 Hall magnetic field sensor","r":"sense","s":"磁场"},{"n":"KY-035 Bihor magnetic sensor","r":"sense","s":"磁场"},{"n":"GY-511-LSM303DLHC模块","r":"sense","s":"磁性 / 加速度"},{"n":"KY-021 Mini reed magnet","r":"sense","s":"磁性"},{"n":"KY-024 Linear magnetic hall effect switches","r":"sense","s":"磁性"},{"n":"KY-025 Analog, magnetic reed sensor","r":"sense","s":"磁性"},{"n":"ACS712","r":"sense","s":"电压电流功率"},{"n":"INA219 I2C电源监控传感器模块传感器","r":"sense","s":"电压电流功率"},{"n":"BH1750光照传感器","r":"sense","s":"光照"},{"n":"GY-30-数字光强度模块 光照传感器模块","r":"sense","s":"光照"},{"n":"GY-302-BH1750FVI数字光照强度传感器","r":"sense","s":"光照"},{"n":"GY-6180-VL6180X光传感器","r":"sense","s":"光照"},{"n":"TCRT5000探头红外循迹模块","r":"sense","s":"红外循迹"},{"n":"TCRT5000黑色板","r":"sense","s":"红外循迹"},{"n":"红外寻迹避障模块","r":"sense","s":"红外循迹"},{"n":"GY-SGP40气体传感器","r":"sense","s":"化学气体"},{"n":"MQ-135空气质量传感器模块","r":"sense","s":"化学气体"},{"n":"MQ-2烟雾传感器模块","r":"sense","s":"化学气体"},{"n":"MQ-3酒精乙醇传感器模块","r":"sense","s":"化学气体"},{"n":"MQ-4天然气传感器模块","r":"sense","s":"化学气体"},{"n":"MQ-5液化气敏传感器模块","r":"sense","s":"化学气体"},{"n":"MQ-6液化气体敏传感器模块","r":"sense","s":"化学气体"},{"n":"MQ-7一氧化碳传感器模块","r":"sense","s":"化学气体"},{"n":"MQ-8氢气敏传感器模块","r":"sense","s":"化学气体"},{"n":"KY-026 Analog flame sensor","r":"sense","s":"火焰"},{"n":"GY-61 ADXL335三轴MEMS加速度传感器","r":"sense","s":"加速度"},{"n":"ICM-20602","r":"sense","s":"加速度"},{"n":"MPU6500 6DOF","r":"sense","s":"加速度"},{"n":"ZY-MPU6050","r":"sense","s":"加速度"},{"n":"GY-BME280大气压强传感器","r":"sense","s":"气压"},{"n":"GY-BMP280大气压强传感器","r":"sense","s":"气压"},{"n":"2A低功耗单键双稳态开关模块","r":"input","s":"人类操控"},{"n":"KY-004 Button","r":"input","s":"人类操控"},{"n":"KY-023 Joystick","r":"input","s":"人类操控 / 摇杆"},{"n":"KY-040 Rotary encoder rotary encoder","r":"input","s":"人类操控"},{"n":"Kailh-LP-Switch键盘轴","r":"input","s":"人类操控"},{"n":"TTP223单路电容式触摸传感器模块","r":"input","s":"人类操控"},{"n":"HC-SR501人体红外感应模块","r":"sense","s":"人体红外感应"},{"n":"SR602人体红外感应模块","r":"sense","s":"人体红外感应"},{"n":"OV7670(不带FIFO)摄像头模块","r":"eye","s":"摄像头"},{"n":"AHT10温湿度传感器测量模块","r":"sense","s":"湿度 / 温度"},{"n":"BME680BOSCH680温湿度气压传感器","r":"sense","s":"湿度 / 温度"},{"n":"GY-SHT30数字温湿度传感器模块","r":"sense","s":"湿度 / 温度"},{"n":"KY-015 Combi-sensor(temperature&humidity)","r":"sense","s":"湿度 / 温度"},{"n":"水位检测传感器","r":"sense","s":"水位"},{"n":"土壤湿度传感器","r":"sense","s":"土壤湿度"},{"n":"GY-906红外测温传感器","r":"sense","s":"温度"},{"n":"KY-001 Temperature sensor","r":"sense","s":"温度"},{"n":"KY-013 Temperature sensor (NTC)","r":"sense","s":"温度"},{"n":"KY-028 Temperature sensor","r":"sense","s":"温度"},{"n":"MAX6675K型热电偶模块温度传感器","r":"sense","s":"温度"},{"n":"MAX30102心率血氧传感器","r":"sense","s":"心率血氧"},{"n":"FSR402电阻式薄膜压力传感器模块","r":"sense","s":"压力"},{"n":"GY-31-TCS230颜色识别传感器","r":"sense","s":"颜色"},{"n":"GY-31-TCS3200颜色识别传感器","r":"sense","s":"颜色"},{"n":"GY-33-TCS34725颜色识别传感器","r":"sense","s":"颜色"},{"n":"GY-25倾斜度角度传感器","r":"sense","s":"运动姿态处理"},{"n":"KY-017 Mercury Tilt switch","r":"sense","s":"运动姿态处理"},{"n":"KY-020 Tilt switch","r":"sense","s":"运动姿态处理"},{"n":"MPU6050六轴运动处理传感器","r":"sense","s":"运动姿态处理"},{"n":"KY-002 Vibration switch","r":"sense","s":"震动"},{"n":"GY-271-QMC5883L三轴磁场电子指南针","r":"sense","s":"指南针"},{"n":"CJMCU-GUVA-S12SD紫外线传感器模块","r":"sense","s":"紫外线"},{"n":"GY-PCM5102数字音频DAC解码板","r":"sense","s":"DAC解码"},{"n":"PN532 IC卡模块","r":"sense","s":"RFID/NFC"},{"n":"RC522 IC卡模块","r":"sense","s":"RFID/NFC"},{"n":"GY-MAX4466声音传感器模块","r":"ear","s":""},{"n":"MAX31865传感器模块","r":"sense","s":""},{"n":"GY-9833 AD9833 DDS正弦波信号发生器","r":"parts","s":""},{"n":"SYB-170面包板","r":"parts","s":""},{"n":"KY-006 Passive Piezo-Buzzer","r":"voice","s":"蜂鸣"},{"n":"KY-012 Active Piezo-Buzzer","r":"voice","s":"蜂鸣"},{"n":"LM386功放板模块20倍200倍","r":"voice","s":"功放"},{"n":"MAX98357 I2S音频放大器","r":"voice","s":"功放"},{"n":"PAM8406数字功放板功放模块","r":"voice","s":"功放"},{"n":"INMP441麦克风模块","r":"ear","s":"麦克风"},{"n":"KY-037 Microphone sound sensor (high sensitivity)","r":"ear","s":"麦克风"},{"n":"KY-038 Microphone sound sensor","r":"ear","s":"麦克风"},{"n":"MAX9814麦克风放大器模块","r":"ear","s":"麦克风"},{"n":"3W小喇叭","r":"voice","s":""},{"n":"TF SD卡模块","r":"parts","s":""},{"n":"DFRobot-unihiker k10","r":"mcu","s":"ESP32系列"},{"n":"ESP32-1732S019N-I","r":"mcu","s":"ESP32系列"},{"n":"ESP32-2432S024C","r":"mcu","s":"ESP32系列"},{"n":"ESP32-3248S035C","r":"mcu","s":"ESP32系列"},{"n":"ESP32-8048S043C","r":"mcu","s":"ESP32系列"},{"n":"ESP32-8048S050C_I","r":"mcu","s":"ESP32系列"},{"n":"ESP32-DevKitC 30引脚 Type-C","r":"mcu","s":"ESP32系列"},{"n":"ESP32-DevKitC 38引脚 Type-C","r":"mcu","s":"ESP32系列"},{"n":"ESP32-S3-N16R8 44引脚 Type-C","r":"mcu","s":"ESP32系列"},{"n":"ESP32S3-0.85-SD","r":"mcu","s":"ESP32系列"},{"n":"M5Stack StickS3","r":"mcu","s":"ESP32系列"},{"n":"Seeed Studio XIAO ESP32-S3","r":"mcu","s":"ESP32系列"},{"n":"NRF24L01无线通信收发模块","r":"talk","s":"2.4GHz无线收发"},{"n":"KY-005 Infrared transmitter IR emission","r":"talk","s":"红外发送"},{"n":"KY-022 Infrared receiver","r":"talk","s":"红外接收"},{"n":"HC-05主从一体蓝牙串口透传模块","r":"talk","s":"蓝牙"},{"n":"JDY-31B蓝牙模块","r":"talk","s":"蓝牙"},{"n":"HC-12无线通讯模块","r":"talk","s":""},{"n":"DS1302时钟模块","r":"parts","s":""},{"n":"TFT SPI液晶显示屏 0.96寸","r":"show","s":"彩色显示 / LCD显示屏"},{"n":"TFT SPI液晶显示屏 1.33寸","r":"show","s":"彩色显示 / LCD显示屏"},{"n":"TFT SPI液晶显示屏 1.54寸","r":"show","s":"彩色显示 / LCD显示屏"},{"n":"TFT SPI液晶显示屏 1.8寸","r":"show","s":"彩色显示 / LCD显示屏"},{"n":"TFT SPI液晶显示屏 2.0寸","r":"show","s":"彩色显示 / LCD显示屏"},{"n":"MAX7219点阵模块","r":"show","s":"单色显示"},{"n":"OLED 0.91显示屏","r":"show","s":"单色显示 / OLED显示屏"},{"n":"LCD1602显示屏","r":"show","s":"LCD显示屏"},{"n":"OLED 0.96显示屏","r":"show","s":"OLED显示屏"},{"n":"OLED 1.3显示屏","r":"show","s":"OLED显示屏"},{"n":"OLED 1.54显示屏","r":"show","s":"OLED显示屏"},{"n":"OLED 2.42显示屏","r":"show","s":"OLED显示屏"},{"n":"ENC28J60","r":"talk","s":""},{"n":"4通道ADS1115小型16位高精密模数转换器通道","r":"parts","s":""},{"n":"KY-009 RGB","r":"show","s":""},{"n":"KY-011 2-Color 5mm LED","r":"show","s":""},{"n":"KY-029 2-Color 3mm LED","r":"show","s":""},{"n":"KY-034 7 Color flash-LED","r":"show","s":""},{"n":"LED交通灯模块","r":"show","s":""},{"n":"LED灯珠","r":"show","s":""},{"n":"WS2812-RGB灯 16位","r":"show","s":""},{"n":"WS2812-RGB灯 4位","r":"show","s":""},{"n":"WS2812-RGB灯 64位","r":"show","s":""},{"n":"WS2812-RGB灯 6位","r":"show","s":""},{"n":"WS2812-RGB灯 8位","r":"show","s":""},{"n":"XC4490激光镭射灯","r":"show","s":""},{"n":"28BYJ-48电机","r":"move","s":"步进电机"},{"n":"MG90S-180°舵机","r":"move","s":"舵机"},{"n":"MG90S-360°舵机","r":"move","s":"舵机"},{"n":"MG996-180°舵机","r":"move","s":"舵机"},{"n":"MG996-360°舵机","r":"move","s":"舵机"},{"n":"SG90-180°舵机","r":"move","s":"舵机"},{"n":"SG90-360°舵机","r":"move","s":"舵机"},{"n":"DC电机","r":"move","s":"直流电机"},{"n":"DRV8833两路电机驱动板","r":"move","s":""},{"n":"L298N电机驱动板","r":"move","s":""},{"n":"PCA9685 16路PWM舵机驱动板模块","r":"move","s":""},{"n":"TB6612FNG红色板","r":"move","s":""},{"n":"ULN2003绿板","r":"move","s":""},{"n":"大功率智能车电机驱动板模块BTS7960","r":"move","s":""},{"n":"3.7V 18350电池 1400mAh","r":"power","s":"电池3.7V"},{"n":"3.7V 18650电池 2500mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池401010 35mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池401120 80mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池401230 120mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池402030 200mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池403040 450mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池403450 850mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池603450 1200mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池603759 1500mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池604050 1800mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池604060 2200mAh","r":"power","s":"电池3.7V"},{"n":"3․7V锂聚合物电池605080 3000mAh","r":"power","s":"电池3.7V"},{"n":"18650锂电池充放电升压一体模块3.7V升5V2A","r":"power","s":"电池充电"},{"n":"18650锂电池充放电升压一体模块5V Type-C","r":"power","s":"电池充电"},{"n":"TP4056 1A锂电池充电保护模块Type-C","r":"power","s":"电池充电"},{"n":"XL4015 5A恒流恒压可调降压模块","r":"power","s":"电池充电 / DC-DC降压"},{"n":"锂电池充放电一体升压模块 5V 2A Type-C","r":"power","s":"电池充电"},{"n":"锂电池充放电一体模块5V 2A 2.4A Type-C","r":"power","s":"电池充电"},{"n":"MB-102面包板电源模块","r":"power","s":"电源管理"},{"n":"5-30V转12V降压","r":"power","s":"DC-DC降压"},{"n":"5-30V转5V降压","r":"power","s":"DC-DC降压"},{"n":"5-30V转9V降压","r":"power","s":"DC-DC降压"},{"n":"LM2596S 3A DC-DC可调降压模块3.3V","r":"power","s":"DC-DC降压"},{"n":"Mini560 5A DC-DC降压模块输出3.3V","r":"power","s":"DC-DC降压"},{"n":"Mini560 5A DC-DC降压模块输出5V","r":"power","s":"DC-DC降压"},{"n":"Mini560 5A DC-DC降压模块输出9V","r":"power","s":"DC-DC降压"},{"n":"XL4015 5A 75W DC-DC可调降压模块数显","r":"power","s":"DC-DC降压"},{"n":"2S3S4S锂电池升降压模块12V输入输出可调或固定","r":"power","s":"DC-DC升降压可调"},{"n":"XL6009 DC-DC可调升降压模块带使能","r":"power","s":"DC-DC升降压可调"},{"n":"3.7V4.2V5V转12V DC-DC升压模块","r":"power","s":"DC-DC升压"},{"n":"3.7V4.2V5V转5V DC-DC升压模块","r":"power","s":"DC-DC升压"},{"n":"3.7V4.2V5V转9V DC-DC升压模块","r":"power","s":"DC-DC升压"},{"n":"3.7V锂电池5V 3A DC-DC升压模块","r":"power","s":"DC-DC升压"},{"n":"XL6009可调升压模块4A","r":"power","s":"DC-DC升压"},{"n":"XL6009可调升压模块5-32V输入5-40V输出4A数显","r":"power","s":"DC-DC升压"},{"n":"XL6019可调升压模块5A","r":"power","s":"DC-DC升压"},{"n":"MP1584EN降压模块","r":"power","s":""},{"n":"KY-019 5V Relay","r":"move","s":""}];
+const ROLES={
+ eye:['Eye','看','#ff5c8a'],ear:['Ear','听','#c86bfa'],sense:['Sense','感知','#4fb3e8'],input:['Human input','操控','#7a8cff'],
+ move:['Move','动','#ff7a1a'],show:['Light & display','显示','#f5c400'],voice:['Voice & sound','发声','#e0457b'],
+ mcu:['Microcontroller','主控','#2bb39a'],talk:['Wireless & wired','通信','#16a3b8'],power:['Power','电源','#8a9bb0'],parts:['Other parts','其他','#b0a48a']};
+const DEVS=[
+ {id:'x5',n:'RDK X5',zh:'地瓜机器人 开发套件',st:'hand',tier:'Reflex · fast vision + control',spec:'10 TOPS BPU · 2× MIPI camera · 40-pin GPIO · ROS 2',p:'Tracks hands, faces, poses at ~30 fps and drives servos directly.',svg:'x5'},
+ {id:'cam',n:'松果 CAM',zh:'OpenBMB PineaCam',st:'pick',tier:'Eye + face · on-device VLM',spec:'AX630C NPU · 8 MP camera · 2.4″ touchscreen · Wi-Fi 6',p:'A camera that understands what it sees and has a screen to show a face or answer.',svg:'cam'},
+ {id:'gx10',n:'Ascent GX10',zh:'华硕 AI 超级计算机',st:'pick',tier:'Brain · big local models',spec:'NVIDIA GB10 · 128 GB unified memory · 4 TB · DGX OS',p:'Runs big LLMs/VLMs, speech-to-text and TTS locally. The slow, smart brain.',svg:'gx'},
+ {id:'kit',n:'STACK ANYWAY kit',zh:'观点跃迁 45-in-1',st:'pick',tier:'Body · sensors + actuators',spec:'45 modules · joystick, temp/humidity, ultrasonic, gyro, relay…',p:'The body: senses the room and moves things. Partly must be returned.',svg:'kit'},
+ {id:'gr1x',n:'ProArt GR1X',zh:'华硕 AI 迷你主机',st:'pend',tier:'Spare node · not guaranteed',spec:'RTX Spark N1X · 128 GB · Win11 Pro',p:'Pending approval. Don’t build on it.',svg:'gx'}];
+const STL={hand:'In hand',pick:'To pick up',pend:'Pending approval'};
+const ART={
+ x5:`<rect x="18" y="14" width="164" height="72" rx="6" fill="#1d6b4f"/><rect x="18" y="14" width="164" height="8" rx="3" fill="#2a8a66"/>${Array.from({length:20},(_,i)=>`<circle cx="${30+i*7.4}" cy="18" r="2" fill="#f5c400"/>`).join('')}<rect x="70" y="36" width="40" height="34" rx="3" fill="#10223a"/><rect x="76" y="42" width="28" height="22" rx="2" fill="#2a3b52"/><rect x="128" y="34" width="38" height="14" rx="2" fill="#c9d3de"/><rect x="128" y="54" width="38" height="14" rx="2" fill="#c9d3de"/><rect x="26" y="40" width="30" height="12" fill="#e8f1fa" opacity=".85"/><rect x="26" y="58" width="30" height="12" fill="#e8f1fa" opacity=".85"/><ellipse cx="100" cy="94" rx="80" ry="4" fill="#000" opacity=".15"/>`,
+ cam:`<rect x="52" y="10" width="96" height="78" rx="14" fill="#e8eef4"/><rect x="52" y="10" width="96" height="78" rx="14" fill="none" stroke="#b9c6d3" stroke-width="2"/><rect x="62" y="20" width="56" height="58" rx="5" fill="#10223a"/><circle cx="80" cy="42" r="4" fill="#4fb3e8"/><circle cx="100" cy="42" r="4" fill="#4fb3e8"/><path d="M80 60 Q90 66 100 60" stroke="#4fb3e8" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="133" cy="30" r="9" fill="#10223a"/><circle cx="133" cy="30" r="4" fill="#4fb3e8"/><circle cx="131" cy="28" r="1.5" fill="#fff"/><ellipse cx="100" cy="94" rx="52" ry="4" fill="#000" opacity=".15"/>`,
+ gx:`<path d="M40 40 L100 22 L160 40 L100 58 Z" fill="#dfe6ee"/><path d="M40 40 L100 58 L100 84 L40 66 Z" fill="#a9b6c4"/><path d="M160 40 L100 58 L100 84 L160 66 Z" fill="#c4cfdb"/>${Array.from({length:6},(_,i)=>`<line x1="${108+i*8}" y1="${60-i*2.4}" x2="${108+i*8}" y2="${76-i*2.4}" stroke="#7f8fa1" stroke-width="2"/>`).join('')}<circle cx="52" cy="54" r="2.5" fill="#4fe39a"/><ellipse cx="100" cy="92" rx="66" ry="5" fill="#000" opacity=".15"/>`,
+ kit:`<rect x="30" y="34" width="140" height="52" rx="5" fill="#ff7a1a"/><rect x="30" y="34" width="140" height="52" rx="5" fill="none" stroke="#c85a0c" stroke-width="2"/><path d="M30 34 L50 10 L190 10 L170 34 Z" fill="#ffa25e"/>${[0,1,2,3,4,5].map(i=>`<rect x="${38+(i%3)*44}" y="${40+Math.floor(i/3)*22}" width="38" height="18" rx="3" fill="#fff3e8"/>`).join('')}<rect x="44" y="44" width="12" height="10" fill="#1d6b4f"/><circle cx="102" cy="49" r="5" fill="#10223a"/><rect x="132" y="44" width="22" height="9" rx="2" fill="#4fb3e8"/><rect x="44" y="66" width="20" height="8" fill="#10223a"/><circle cx="96" cy="70" r="3" fill="#ff5c8a"/><circle cx="106" cy="70" r="3" fill="#f5c400"/><rect x="136" y="64" width="14" height="12" rx="2" fill="#8a9bb0"/><ellipse cx="100" cy="94" rx="76" ry="4" fill="#000" opacity=".15"/>`};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const all={};DEVS.forEach(d=>all['d:'+d.id]={label:d.n,kind:d.tier});MODS.forEach((m,i)=>all['m:'+i]={label:m.n,kind:ROLES[m.r][0]});
+let tray=[],role='',q='';
+const $=id=>document.getElementById(id);
+function save(){try{localStorage.setItem('hb-tray',JSON.stringify(tray))}catch(e){}}
+function toggle(k){tray=tray.includes(k)?tray.filter(x=>x!==k):[...tray,k];save();render()}
+function prompt(){
+ if(!tray.length)return 'Pick 2–4 parts above or below (or deal a hand). A brainstorm prompt for your team or an AI agent appears here.';
+ const items=tray.map(k=>`- ${all[k].label} (${all[k].kind})`).join('\n');
+ return `We are a 4-person team in the HackFlows hardware track (deadline 12/19 18:30). We have:\n${items}\n\nBrainstorm 5 project ideas that genuinely need ALL of these together. Judging: originality 30%, physically moves in the real world 30%, buildable in 24h 25%, crowd appeal at a fair 15%. Fun/absurd counts as much as useful.\nFor each: a one-sentence pitch, what each part does, the 15-second live demo, and the riskiest part to test first.`}
+function renderDevs(){$('devs').innerHTML=DEVS.map(d=>`<button class="dev ${d.st==='pend'?'pend':''} ${tray.includes('d:'+d.id)?'on':''}" data-k="d:${d.id}" aria-pressed="${tray.includes('d:'+d.id)}"><svg viewBox="0 0 200 100" aria-hidden="true">${ART[d.svg]}</svg><span class="st ${d.st}">${STL[d.st]}</span><b>${d.n}</b><span class="zh">${d.zh}</span><span class="tier">${d.tier}</span><p>${d.p}</p><span class="spec">${d.spec}</span></button>`).join('')}
+function renderTray(){
+ $('picks').innerHTML=tray.length?tray.map(k=>`<span class="pk">${esc(all[k].label)}<button data-rm="${k}" aria-label="Remove ${esc(all[k].label)}">×</button></span>`).join(''):'<span class="empty">Empty. Click parts to add them.</span>';
+ $('prompt').textContent=prompt()}
+function renderList(){
+ const counts={};MODS.forEach(m=>counts[m.r]=(counts[m.r]||0)+1);
+ $('filters').innerHTML=`<button class="f ${role?'':'on'}" data-r="">All <span class="cnt">${MODS.length}</span></button>`+Object.keys(ROLES).map(r=>`<button class="f ${role===r?'on':''}" data-r="${r}"><i style="background:${ROLES[r][2]}"></i>${ROLES[r][0]} · ${ROLES[r][1]} <span class="cnt">${counts[r]||0}</span></button>`).join('');
+ const ql=q.toLowerCase();
+ const rows=MODS.map((m,i)=>[m,i]).filter(([m])=>(!role||m.r===role)&&(!ql||(m.n+' '+m.s+' '+ROLES[m.r][0]+ROLES[m.r][1]).toLowerCase().includes(ql)));
+ $('cnt').textContent=`${rows.length} of ${MODS.length} modules shown`;
+ $('list').innerHTML=rows.map(([m,i])=>`<button class="m ${tray.includes('m:'+i)?'on':''}" data-k="m:${i}" aria-pressed="${tray.includes('m:'+i)}"><i style="background:${ROLES[m.r][2]}"></i><span>${esc(m.n)}<small>${esc(ROLES[m.r][0])}${m.s?' · '+esc(m.s):''}</small></span></button>`).join('')||'<p class="note">No module matches.</p>'}
+function render(){renderDevs();renderTray();renderList()}
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function deal(){
+ const idx=r=>MODS.map((m,i)=>[m,i]).filter(([m])=>r.includes(m.r)).map(([,i])=>'m:'+i);
+ const core=pick(DEVS.filter(d=>d.st!=='pend')).id;
+ const h=['d:'+core,pick(idx(['sense','eye','ear','input'])),pick(idx(['move','show','voice']))];
+ if(Math.random()<.5)h.push(pick(idx(['sense','move','show','voice','talk','input'])));
+ tray=[...new Set(h)];save();render()}
+document.addEventListener('click',e=>{
+ const k=e.target.closest('[data-k]');if(k){toggle(k.dataset.k);return}
+ const rm=e.target.closest('[data-rm]');if(rm){toggle(rm.dataset.rm);return}
+ const f=e.target.closest('[data-r]');if(f){role=f.dataset.r;renderList()}});
+$('q').addEventListener('input',e=>{q=e.target.value;renderList()});
+$('deal').addEventListener('click',deal);
+$('clear').addEventListener('click',()=>{tray=[];save();render()});
+$('copy').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(prompt());b.textContent='Copied'}catch(err){b.textContent='Select the text below to copy'}setTimeout(()=>b.textContent='Copy brainstorm prompt',1800)});
+addEventListener('claude:export',e=>e.detail.setRows('#list',MODS.map(m=>({Module:m.n,Role:ROLES[m.r][0],Subcategory:m.s}))));
+function start(d){
+ if(Array.isArray(d?.tray))tray=d.tray.filter(k=>all[k]);
+ else{try{const s=JSON.parse(localStorage.getItem('hb-tray')||'[]');if(Array.isArray(s))tray=s.filter(k=>all[k])}catch(e){}}
+ if(!tray.length)tray=['d:x5','d:gx10','m:'+MODS.findIndex(m=>m.n.startsWith('MG996-180')),'m:'+MODS.findIndex(m=>m.n.startsWith('INMP441'))].filter(k=>all[k]);
+ render()}
+window.claude?.hot?.snapshot(()=>({tray}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
