@@ -80,6 +80,7 @@ def compute_gripper_plan(
     grip_margin_cm: float = DEFAULT_GRIP_MARGIN_CM,
     max_open_cm: float = DEFAULT_MAX_OPEN_CM,
     calib_path: Optional[str] = None,
+    close_scale: float = 1.0,
 ) -> Dict[str, float]:
     """Pre-compute gripper contraction distance and motor targets before arm motion.
 
@@ -93,6 +94,8 @@ def compute_gripper_plan(
         Maximum jaw opening width (cm), default 8.0.
     calib_path:
         Optional path to `gripper.json`.
+    close_scale:
+        Scale factor applied to final target opening width (e.g. 0.5 for tighter grip).
 
     Returns
     -------
@@ -101,9 +104,10 @@ def compute_gripper_plan(
     len_x = float(len_x_cm)
     max_open = float(max_open_cm)
     margin = float(grip_margin_cm)
+    scale = max(0.0, float(close_scale))
 
     shrink_cm = _clamp(max_open - len_x, 0.0, max_open)
-    target_open_cm = _clamp(max_open - shrink_cm - margin, 0.0, max_open)
+    target_open_cm = _clamp((max_open - shrink_cm - margin) * scale, 0.0, max_open)
     open_rad = width_cm_to_rad(max_open, max_open_cm=max_open, calib_path=calib_path)
     target_rad = width_cm_to_rad(target_open_cm, max_open_cm=max_open, calib_path=calib_path)
 
@@ -182,8 +186,8 @@ class GripperController:
                 reached = True
                 break
 
-            recent = [x for t_, x in hist if t_ > now - 0.5]
-            if now - t0 > 1.0 and len(recent) > 3 and (max(recent) - min(recent)) < 0.005:
+            recent = [x for t_, x in hist if t_ > now - 0.6]
+            if now - t0 > 1.5 and len(recent) > 4 and (max(recent) - min(recent)) < 0.004:
                 stalled = True
                 break
 
@@ -212,9 +216,9 @@ class GripperController:
     def close_to_plan(
         self,
         plan: Dict[str, float],
-        torque_cap: float = 0.2,
-        hold_cap: float = 0.15,
-        wait: float = 3.5,
+        torque_cap: float = 0.45,
+        hold_cap: float = 0.35,
+        wait: float = 4.0,
     ) -> Dict[str, Any]:
         """Close jaws to pre-computed plan target with gentle torque, then hold gently."""
         target_rad = float(plan["target_rad"])

@@ -96,9 +96,10 @@ def detect_dark_area(
         raise RuntimeError("Dark work area not found in image")
 
     best = max(cnts, key=cv2.contourArea)
+    hull = cv2.convexHull(best)
     mask = np.zeros((h_img, w_img), dtype=np.uint8)
-    cv2.drawContours(mask, [best], -1, 255, -1)
-    x0, y0, rw, rh = cv2.boundingRect(best)
+    cv2.drawContours(mask, [hull], -1, 255, -1)
+    x0, y0, rw, rh = cv2.boundingRect(hull)
     return mask, [int(x0), int(y0), int(rw), int(rh)]
 
 
@@ -147,6 +148,119 @@ def sort_row_major(
     for idx, item in enumerate(ordered, start=1):
         item["id"] = idx
     return ordered
+
+
+def _refine_open_box_cavity(
+    gray,
+    cnt,
+    x0: int,
+    y0: int,
+    bw: int,
+    bh: int,
+) -> tuple[float, float, list[int]]:
+    """Refine an open cardboard box with an unfolded flat lid to target its darker cavity.
+
+    Detects an internal wall/hinge shadow trough splitting a darker shadowed cavity
+    from a brighter flat unfolded lid. Uniform synthetic boxes and lidless boxes are
+    returned unchanged.
+    """
+    import cv2
+    import numpy as np
+
+    M = cv2.moments(cnt)
+    u_orig = float(M["m10"] / M["m00"]) if M["m00"] > 0 else float(x0 + 0.5 * bw)
+    v_orig = float(M["m01"] / M["m00"]) if M["m00"] > 0 else float(y0 + 0.5 * bh)
+    bbox_orig = [int(x0), int(y0), int(bw), int(bh)]
+
+    if bw < 60 or bh < 60:
+        return u_orig, v_orig, bbox_orig
+
+    patch = gray[y0 : y0 + bh, x0 : x0 + bw]
+    if float(np.std(patch)) < 4.0:
+        return u_orig, v_orig, bbox_orig
+
+    # Search along vertical (horizontal hinge) and horizontal (vertical hinge) axes
+    best_split = None  # (score, axis, split_idx, keep_first)
+    for axis in (0, 1):
+        # axis=0 -> split rows (horizontal hinge line); axis=1 -> split cols (vertical hinge)
+        length = bh if axis == 0 else bw
+        orth = bw if axis == 0 else bh
+        if length < 80 or orth < 40:
+            continue
+        pad_o = max(4, int(orth * 0.15))
+        if axis == 0:
+            interior = patch[:, pad_o : bw - pad_o]
+            profile = interior.mean(axis=1).astype(np.float64)
+        else:
+            interior = patch[pad_o : bh - pad_o, :]
+            profile = interior.mean(axis=0).astype(np.float64)
+
+        # Smooth 1D profile with 5-px moving average
+        kernel = np.ones(5, dtype=np.float64) / 5.0
+        smooth = np.convolve(profile, kernel, mode="same")
+
+        lo = int(length * 0.35)
+        hi = int(length * 0.70)
+        if hi - lo < 10:
+            continue
+
+        # Find deepest dark trough in [lo, hi]
+        rel_idx = int(np.argmin(smooth[lo:hi]))
+        split_idx = lo + rel_idx
+        trough_val = float(smooth[split_idx])
+
+        part_a = interior[:split_idx, :] if axis == 0 else interior[:, :split_idx]
+        part_b = interior[split_idx:, :] if axis == 0 else interior[:, split_idx:]
+        if part_a.size < 100 or part_b.size < 100:
+            continue
+
+        p25_a = float(np.percentile(part_a, 25))
+        p25_b = float(np.percentile(part_b, 25))
+        med_a = float(np.median(part_a))
+        med_b = float(np.median(part_b))
+
+        trough_depth = min(med_a, med_b) - trough_val
+        brightness_gap = abs(p25_a - p25_b)
+        if trough_depth >= 5.0 and brightness_gap >= 6.0:
+            keep_first = p25_a < p25_b
+            kept_len = split_idx if keep_first else (length - split_idx)
+            # Reject thin wall-shadow strips (a real box cavity is compact, not a sliver)
+            aspect = max(kept_len, orth) / max(1.0, float(min(kept_len, orth)))
+            if aspect > 2.3:
+                continue
+            score = brightness_gap + 0.5 * trough_depth
+            if best_split is None or score > best_split[0]:
+                best_split = (score, axis, split_idx, keep_first)
+
+    if best_split is None:
+        return u_orig, v_orig, bbox_orig
+
+    _, axis, split_idx, keep_first = best_split
+    cm = np.zeros((bh, bw), dtype=np.uint8)
+    shifted = cnt - np.array([[[x0, y0]]], dtype=cnt.dtype)
+    cv2.drawContours(cm, [shifted], -1, 255, -1)
+    if axis == 0:
+        if keep_first:
+            cm[split_idx:, :] = 0
+        else:
+            cm[:split_idx, :] = 0
+    else:
+        if keep_first:
+            cm[:, split_idx:] = 0
+        else:
+            cm[:, :split_idx] = 0
+
+    ys, xs = np.where(cm > 0)
+    if xs.size < 100:
+        return u_orig, v_orig, bbox_orig
+
+    cx0 = int(x0 + xs.min())
+    cy0 = int(y0 + ys.min())
+    cbw = int(xs.max() - xs.min() + 1)
+    cbh = int(ys.max() - ys.min() + 1)
+    u_new = float(x0 + xs.mean())
+    v_new = float(y0 + ys.mean())
+    return u_new, v_new, [cx0, cy0, cbw, cbh]
 
 
 def _contour_area_cm2(cnt, calib: Calibration) -> float:
@@ -261,13 +375,13 @@ def detect_scene(
     min_part_area_px: float = 120.0,
     max_part_area_ratio: float = 0.5,
     exclude_edge_parts: bool = True,
-    box_bg_diff_min: int = 35,
+    box_bg_diff_min: int = 55,
     box_hsv_lower: tuple[int, int, int] | None = None,
     box_hsv_upper: tuple[int, int, int] | None = None,
     min_box_area_px: float = 2500.0,
     min_box_fill_ratio: float = 0.35,
     max_box_area_ratio: float = 0.4,
-    max_box_dark_frac: float = 0.10,
+    max_box_dark_frac: float = 0.70,
     subtle_box_diff_min: float = 5.0,
     subtle_box_gray_min: int = 140,
     min_subtle_box_area_px: float = 2500.0,
@@ -475,16 +589,23 @@ def detect_scene(
                 if min_box_area_cm2 is not None and _contour_area_cm2(cnt, calib) < min_box_area_cm2:
                     continue
 
-                M = cv2.moments(cnt)
-                u = float(M["m10"] / M["m00"]) if M["m00"] > 0 else float(x0 + 0.5 * bw)
-                v = float(M["m01"] / M["m00"]) if M["m00"] > 0 else float(y0 + 0.5 * bh)
+                u, v, box_bbox = _refine_open_box_cavity(gray, cnt, x0, y0, bw, bh)
                 x_cm, y_cm = calib.px_to_arm_cm(u, v)
+                # Respect physical work_area_cm bounds when configured
+                wa = getattr(calib, "work_area_cm", None)
+                if wa is not None and len(wa) == 4:
+                    if not (wa[0] <= x_cm <= wa[1] and wa[2] <= y_cm <= wa[3]):
+                        continue
+                # Exclude the robot arm's own base / parked zone right in front of origin
+                # when using homography calibration (pad sits in front of arm base, y > 12 cm).
+                if getattr(calib, "transform", "linear") == "homography" and -18.0 <= x_cm <= 18.0 and y_cm < 12.0:
+                    continue
                 boxes.append(
                     {
                         "id": 0,
                         "px": [round(u, 2), round(v, 2)],
                         "arm_cm": [round(x_cm, 3), round(y_cm, 3)],
-                        "bbox_px": [int(x0), int(y0), int(bw), int(bh)],
+                        "bbox_px": box_bbox,
                     }
                 )
 
@@ -528,16 +649,23 @@ def detect_scene(
                     continue
                 if min_box_area_cm2 is not None and _contour_area_cm2(cnt, calib) < min_box_area_cm2:
                     continue
-                M = cv2.moments(cnt)
-                u = float(M["m10"] / M["m00"]) if M["m00"] > 0 else float(x0 + 0.5 * bw)
-                v = float(M["m01"] / M["m00"]) if M["m00"] > 0 else float(y0 + 0.5 * bh)
+                u, v, box_bbox = _refine_open_box_cavity(gray, cnt, x0, y0, bw, bh)
                 x_cm, y_cm = calib.px_to_arm_cm(u, v)
+                # Respect physical work_area_cm bounds when configured
+                wa = getattr(calib, "work_area_cm", None)
+                if wa is not None and len(wa) == 4:
+                    if not (wa[0] <= x_cm <= wa[1] and wa[2] <= y_cm <= wa[3]):
+                        continue
+                # Exclude the robot arm's own base / parked zone right in front of origin
+                # when using homography calibration (pad sits in front of arm base, y > 12 cm).
+                if getattr(calib, "transform", "linear") == "homography" and -18.0 <= x_cm <= 18.0 and y_cm < 12.0:
+                    continue
                 boxes.append(
                     {
                         "id": 0,
                         "px": [round(u, 2), round(v, 2)],
                         "arm_cm": [round(x_cm, 3), round(y_cm, 3)],
-                        "bbox_px": [int(x0), int(y0), int(bw), int(bh)],
+                        "bbox_px": box_bbox,
                     }
                 )
 

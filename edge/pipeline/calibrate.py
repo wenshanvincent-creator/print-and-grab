@@ -53,6 +53,57 @@ def _normalize_corners(
     return {k: [float(v) for v in pt] for k, pt in zip(CORNER_ORDER, corners)}
 
 
+def _regularize_rect_corners(
+    arm_map: Mapping[str, Sequence[float]],
+) -> dict[str, list[float]]:
+    """Project 4 ordered pad corners (BL, BR, TR, TL) onto the closest rigid rectangle.
+
+    Removes small manual-touch non-rectangularity (e.g., 1-2 cm skew on one corner)
+    that would otherwise inject spurious projective distortion into an 8-DOF homography
+    when extrapolating outside the pad. Already-rectangular inputs are unchanged.
+    """
+    import math
+    import numpy as np
+
+    pts = np.asarray([arm_map[k][:2] for k in CORNER_ORDER], dtype=np.float64)
+    center = pts.mean(axis=0)
+    p = pts - center  # [BL, BR, TR, TL]
+
+    vx = 0.5 * ((p[1] - p[0]) + (p[2] - p[3]))
+    vy = 0.5 * ((p[3] - p[0]) + (p[2] - p[1]))
+    w_init = float(np.linalg.norm(vx))
+    h_init = float(np.linalg.norm(vy))
+    if w_init < 1e-6 or h_init < 1e-6:
+        return {k: [float(arm_map[k][0]), float(arm_map[k][1])] for k in CORNER_ORDER}
+
+    # Preserve handedness (det > 0 for standard CCW BL->BR->TR->TL)
+    handed = 1.0 if (vx[0] * vy[1] - vx[1] * vy[0]) >= 0.0 else -1.0
+    sx_signs = np.array([-1.0, 1.0, 1.0, -1.0], dtype=np.float64)
+    sy_signs = np.array([-1.0, -1.0, 1.0, 1.0], dtype=np.float64) * handed
+
+    qx = 0.5 * w_init * sx_signs
+    qy = 0.5 * h_init * sy_signs
+    c_val = float(np.sum(qx * p[:, 0] + qy * p[:, 1]))
+    s_val = float(np.sum(qx * p[:, 1] - qy * p[:, 0]))
+    theta = math.atan2(s_val, c_val)
+
+    ex = np.array([math.cos(theta), math.sin(theta)], dtype=np.float64)
+    ey = np.array([-math.sin(theta), math.cos(theta)], dtype=np.float64) * handed
+
+    half_w = float(np.sum((p @ ex) * sx_signs) / 4.0)
+    half_h = float(np.sum((p @ ey) * (sy_signs * handed)) / 4.0)
+    if half_w <= 1e-6 or half_h <= 1e-6:
+        return {k: [float(arm_map[k][0]), float(arm_map[k][1])] for k in CORNER_ORDER}
+
+    rect = {
+        "BL": (center - half_w * ex - half_h * ey).tolist(),
+        "BR": (center + half_w * ex - half_h * ey).tolist(),
+        "TR": (center + half_w * ex + half_h * ey).tolist(),
+        "TL": (center - half_w * ex + half_h * ey).tolist(),
+    }
+    return {k: [float(v[0]), float(v[1])] for k, v in rect.items()}
+
+
 def _compute_homography(src_pts: Sequence[Sequence[float]], dst_pts: Sequence[Sequence[float]]) -> list[list[float]]:
     """Compute 3x3 homography mapping 4 2D source points to 4 2D destination points."""
     import numpy as np
@@ -265,11 +316,15 @@ class Calibration:
         z_table_cm: float | None = None,
         work_area_cm: Sequence[float] | None = None,
         cam_orientation_deg: int = 0,
+        regularize_rect: bool = True,
     ) -> "Calibration":
         """Build 4-point projective (homography) calibration for arbitrary camera view/tilt.
 
         Accepts either dicts keyed by ``{"BL", "BR", "TR", "TL"}`` or 4-element sequences
         in ``(BL, BR, TR, TL)`` order. Arm corners may be 2D ``[x, y]`` or 3D ``[x, y, z]``.
+        When ``regularize_rect=True`` (default), projects ``arm_corners_cm`` onto the
+        closest rigid rectangle so small manual-touch skew does not blow up homography
+        extrapolation outside the pad.
         """
         import numpy as np
 
@@ -283,6 +338,8 @@ class Calibration:
             z_tab = float(sum(zs) / len(zs)) if zs else 0.0
 
         arm_map = {k: [pt[0], pt[1]] for k, pt in arm_map_raw.items()}
+        if regularize_rect:
+            arm_map = _regularize_rect_corners(arm_map)
         src = [px_map[k][:2] for k in CORNER_ORDER]
         dst = [arm_map[k] for k in CORNER_ORDER]
 
@@ -644,6 +701,158 @@ def read_arm_tip_cm(samples: int = 5) -> tuple[float, float, float]:
     return joints_to_tip_cm(q)
 
 
+def _fit_robust_line(pts_xy):
+    """Fit a 2D line ``n_x * x + n_y * y + c = 0`` (unit normal) robustly via RANSAC + L2 refit.
+
+    Rejects localized edge bumps (e.g. pad center leather tab or residual corner tape).
+    """
+    import numpy as np
+
+    pts = np.asarray(pts_xy, dtype=np.float64)
+    n_pts = len(pts)
+    if n_pts < 2:
+        return None
+
+    # Deterministic pair sampling across the sorted edge points for reproducible RANSAC
+    step = max(1, n_pts // 25)
+    idxs = list(range(0, n_pts, step))
+    if idxs[-1] != n_pts - 1:
+        idxs.append(n_pts - 1)
+
+    best_inliers = None
+    best_count = -1
+    best_err = float("inf")
+    inlier_thresh = 2.5
+
+    for a_i in range(len(idxs)):
+        p1 = pts[idxs[a_i]]
+        for b_i in range(a_i + 1, len(idxs)):
+            p2 = pts[idxs[b_i]]
+            d = p2 - p1
+            length = float(np.hypot(d[0], d[1]))
+            if length < 10.0:
+                continue
+            nx, ny = -d[1] / length, d[0] / length
+            c = -(nx * p1[0] + ny * p1[1])
+            dist = np.abs(nx * pts[:, 0] + ny * pts[:, 1] + c)
+            mask = dist <= inlier_thresh
+            cnt = int(np.count_nonzero(mask))
+            err = float(np.mean(dist[mask])) if cnt > 0 else float("inf")
+            if cnt > best_count or (cnt == best_count and err < best_err):
+                best_count = cnt
+                best_err = err
+                best_inliers = mask
+
+    inlier_pts = pts[best_inliers] if (best_inliers is not None and best_count >= 5) else pts
+    mean = inlier_pts.mean(axis=0)
+    centered = inlier_pts - mean
+    _, _, vt = np.linalg.svd(centered, full_matrices=False)
+    # Normal is the singular vector with smallest variance
+    normal = vt[-1]
+    norm = float(np.hypot(normal[0], normal[1]))
+    if norm < 1e-12:
+        return None
+    nx, ny = float(normal[0] / norm), float(normal[1] / norm)
+    c = -(nx * float(mean[0]) + ny * float(mean[1]))
+    return (nx, ny, c)
+
+
+def _intersect_lines(line1, line2):
+    """Intersect two lines ``n_x * x + n_y * y + c = 0`` -> ``[x, y]`` or ``None``."""
+    a1, b1, c1 = line1
+    a2, b2, c2 = line2
+    det = a1 * b2 - a2 * b1
+    if abs(det) < 1e-8:
+        return None
+    x = (b1 * c2 - b2 * c1) / det
+    y = (c1 * a2 - c2 * a1) / det
+    return [float(x), float(y)]
+
+
+def _fit_pad_corners_from_edges(contour, img_shape: tuple[int, int]):
+    """Fit 4 straight lines to the clean middle segments of the pad contour and intersect them.
+
+    Works for arbitrary pad rotations and ignores corner tape, rounded corners, and
+    localized edge tabs (e.g., leather closure tab on top edge).
+    """
+    import cv2
+    import numpy as np
+
+    pts = contour.reshape(-1, 2).astype(np.float64)
+    if len(pts) < 40:
+        return None
+
+    rect = cv2.minAreaRect(pts.astype(np.float32))
+    box = cv2.boxPoints(rect).astype(np.float64)
+    # Order box vertices clockwise around center: top-left, top-right, bottom-right, bottom-left
+    s = box[:, 0] + box[:, 1]
+    d = box[:, 0] - box[:, 1]
+    b_tl = box[int(np.argmin(s))]
+    b_br = box[int(np.argmax(s))]
+    b_tr = box[int(np.argmax(d))]
+    b_bl = box[int(np.argmin(d))]
+    edges = [
+        (b_tl, b_tr),  # top
+        (b_tr, b_br),  # right
+        (b_br, b_bl),  # bottom
+        (b_bl, b_tl),  # left
+    ]
+
+    # Compute perpendicular distance and along-edge parameter t in [0, 1] for each contour point
+    edge_pts: list[list[np.ndarray]] = [[] for _ in range(4)]
+    edge_meta = []
+    for p0, p1 in edges:
+        v = p1 - p0
+        length = float(np.hypot(v[0], v[1]))
+        if length < 20.0:
+            return None
+        u_dir = v / length
+        n_dir = np.array([-u_dir[1], u_dir[0]], dtype=np.float64)
+        edge_meta.append((p0, u_dir, n_dir, length))
+
+    rel_vecs = [pts - p0 for p0, _, _, _ in edge_meta]
+    t_vals = [(rv @ u_dir) / length for rv, (_, u_dir, _, length) in zip(rel_vecs, edge_meta)]
+    d_vals = [np.abs(rv @ n_dir) for rv, (_, _, n_dir, _) in zip(rel_vecs, edge_meta)]
+
+    # Assign each contour point to its nearest edge, keeping only middle [0.18, 0.82] span
+    # (excludes rounded/taped corners!) and within 12% of the orthogonal dimension.
+    d_stack = np.stack(d_vals, axis=1)  # (N, 4)
+    nearest = np.argmin(d_stack, axis=1)
+    max_perp = [0.15 * edge_meta[(i + 1) % 4][3] for i in range(4)]
+
+    for i in range(4):
+        t = t_vals[i]
+        d_perp = d_vals[i]
+        sel = (nearest == i) & (t >= 0.18) & (t <= 0.82) & (d_perp <= max_perp[i])
+        if np.count_nonzero(sel) < 12:
+            # Relax span slightly if an edge is short/occluded
+            sel = (nearest == i) & (t >= 0.10) & (t <= 0.90) & (d_perp <= max_perp[i])
+        if np.count_nonzero(sel) < 8:
+            return None
+        edge_pts[i] = pts[sel]
+
+    lines = [_fit_robust_line(ep) for ep in edge_pts]
+    if any(ln is None for ln in lines):
+        return None
+
+    # Intersect adjacent edges: top∩left = TL, top∩right = TR, bottom∩right = BR, bottom∩left = BL
+    img_tl = _intersect_lines(lines[0], lines[3])
+    img_tr = _intersect_lines(lines[0], lines[1])
+    img_br = _intersect_lines(lines[2], lines[1])
+    img_bl = _intersect_lines(lines[2], lines[3])
+    corners = (img_tl, img_tr, img_br, img_bl)
+    if any(c is None for c in corners):
+        return None
+
+    # Sanity-check that intersected corners lie reasonably near the image bounds
+    h_img, w_img = img_shape
+    margin = max(h_img, w_img) * 0.15
+    for cx, cy in corners:
+        if not (-margin <= cx <= w_img + margin and -margin <= cy <= h_img + margin):
+            return None
+    return tuple(np.asarray(c, dtype=np.float64) for c in corners)
+
+
 def detect_dark_pad_corners(
     img,
     *,
@@ -654,47 +863,67 @@ def detect_dark_pad_corners(
 ) -> dict[str, list[float]]:
     """Detect the 4 corners of the dark pad in ``img`` and map them to physical ``BL, BR, TR, TL``.
 
-    First extracts the dark pad mask, finds its 4 extreme corners in image space
-    (``img_TL, img_TR, img_BR, img_BL``), then applies ``cam_orientation_deg`` (0, 90, 180, 270)
-    to assign physical pad corner labels.
+    Fits 4 straight lines to the clean middle boundary segments of the dark pad contour
+    (ignoring corner tape, rounded corners, and small edge tabs) and intersects them to
+    recover sharp physical corners. Falls back to polygonal hull extrema if edge fitting fails.
     """
     import cv2
     import numpy as np
-    from .vision import detect_dark_area
+    from .vision import _odd_int, _roi_mask
 
     orient = int(cam_orientation_deg) % 360
     if orient not in _ORIENTATION_TO_PHYSICAL:
         raise ValueError(f"cam_orientation_deg must be one of 0, 90, 180, 270; got {cam_orientation_deg}")
 
-    pad_mask, _ = detect_dark_area(
-        img,
-        dark_gray_max=dark_gray_max,
-        dark_sat_max=dark_sat_max,
-        work_roi=work_roi,
-    )
-    cnts, _ = cv2.findContours(pad_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    h_img, w_img = img.shape[:2]
+    roi_mask, roi_area = _roi_mask(h_img, w_img, work_roi)
+    ref_dim = min(int(work_roi[2]), int(work_roi[3])) if work_roi is not None else min(h_img, w_img)
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    dark = ((gray <= dark_gray_max) & (hsv[..., 1] <= dark_sat_max)).astype(np.uint8) * 255
+    dark = cv2.bitwise_and(dark, roi_mask)
+    k_open = _odd_int(int(ref_dim * 0.05), low=9, high=21)
+    k_close = _odd_int(int(ref_dim * 0.03), low=7, high=15)
+    dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((k_open, k_open), np.uint8))
+    dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((k_close, k_close), np.uint8))
+
+    cnts, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    min_area = 0.02 * roi_area
+    cnts = [c for c in cnts if cv2.contourArea(c) >= min_area]
     if not cnts:
         raise RuntimeError("No dark pad contour found")
+    # Prefer interior dark contours (the desk pad) over border-touching background clutter
+    # (e.g., chairs/jackets at frame edges) when searching without a tight work_roi.
+    if work_roi is None and len(cnts) > 1:
+        interior = []
+        for c in cnts:
+            bx, by, bw, bh = cv2.boundingRect(c)
+            if bx > 2 and by > 2 and (bx + bw) < (w_img - 2) and (by + bh) < (h_img - 2):
+                interior.append(c)
+        if interior:
+            cnts = interior
     best = max(cnts, key=cv2.contourArea)
-    hull = cv2.convexHull(best).reshape(-1, 2).astype(np.float64)
 
-    # Try polygonal 4-corner approximation first; fall back to hull sum/diff extrema.
-    peri = cv2.arcLength(hull.astype(np.float32), True)
-    quad = None
-    for eps_frac in (0.02, 0.03, 0.04, 0.05, 0.06):
-        approx = cv2.approxPolyDP(hull.astype(np.float32), eps_frac * peri, True).reshape(-1, 2)
-        if len(approx) == 4:
-            quad = approx.astype(np.float64)
-            break
+    img_ordered = _fit_pad_corners_from_edges(best, (h_img, w_img))
+    if img_ordered is None:
+        hull = cv2.convexHull(best).reshape(-1, 2).astype(np.float64)
+        peri = cv2.arcLength(hull.astype(np.float32), True)
+        quad = None
+        for eps_frac in (0.02, 0.03, 0.04, 0.05, 0.06):
+            approx = cv2.approxPolyDP(hull.astype(np.float32), eps_frac * peri, True).reshape(-1, 2)
+            if len(approx) == 4:
+                quad = approx.astype(np.float64)
+                break
 
-    pts = quad if quad is not None else hull
-    s = pts[:, 0] + pts[:, 1]
-    d = pts[:, 0] - pts[:, 1]
-    img_tl = pts[int(np.argmin(s))]
-    img_br = pts[int(np.argmax(s))]
-    img_tr = pts[int(np.argmax(d))]
-    img_bl = pts[int(np.argmin(d))]
-    img_ordered = (img_tl, img_tr, img_br, img_bl)
+        pts = quad if quad is not None else hull
+        s = pts[:, 0] + pts[:, 1]
+        d = pts[:, 0] - pts[:, 1]
+        img_tl = pts[int(np.argmin(s))]
+        img_br = pts[int(np.argmax(s))]
+        img_tr = pts[int(np.argmax(d))]
+        img_bl = pts[int(np.argmin(d))]
+        img_ordered = (img_tl, img_tr, img_br, img_bl)
 
     phys_labels = _ORIENTATION_TO_PHYSICAL[orient]
     return {

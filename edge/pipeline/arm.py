@@ -41,7 +41,9 @@ _PINNED_ROBOTS: List[Any] = []
 HOME_Q: np.ndarray = np.array([0.0, 0.7, 1.6, -0.75, 0.0, 0.0], dtype=float)
 # Folded rest pose: URDF zero with J2/J3 at lower mechanical stops (safe to power off).
 REST_Q: np.ndarray = np.zeros(6, dtype=float)
-MAX_TORQUE_RATIO: float = 0.85
+MAX_TORQUE_RATIO: float = 1.15
+DEFAULT_GRASP_Z_OFFSET_CM: float = 1.8
+DEFAULT_BOX_MAX_TILT_DEG: float = 15.0
 
 # Conservative jaw finger sample points in tool frame (metres), from pick_place.py.
 _FINGER_LOCAL_M = np.array(
@@ -297,21 +299,65 @@ def check_segment_safety(
     }
 
 
+def gripper_tilt_deg(q: Sequence[float]) -> float:
+    """Return angle (deg) between tool pointing axis (`fk(q)[1][:, 0]`) and straight down `[0, 0, -1]`."""
+    _, rot = fk(np.asarray(q, dtype=float))
+    cos_ang = float(np.clip(-rot[2, 0], -1.0, 1.0))
+    return float(np.degrees(np.arccos(cos_ang)))
+
+
+def gravity_feedforward_bias(
+    q: Sequence[float],
+    caps: np.ndarray = CAPS_ARR,
+    gain: float = 0.025,
+    clip: float = 0.08,
+) -> np.ndarray:
+    """Small upward joint-angle feedforward bias proportional to static gravity load `tau / caps`.
+
+    Counteracts position-servo droop under gravity (verified `+tau/caps` raises tip Z)
+    so the arm arrives closer to target Z before closed-loop bias settling.
+    """
+    tau = gravity_torque(np.asarray(q, dtype=float))
+    return np.clip(float(gain) * (tau / np.asarray(caps, dtype=float)), -float(clip), float(clip))
+
+
 def _solve_box_pose(
     x_cm: float,
     y_cm: float,
     z_cm: float,
     seed: Optional[Sequence[float]] = None,
+    max_tilt_deg: float = DEFAULT_BOX_MAX_TILT_DEG,
 ) -> np.ndarray:
-    """Solve a pose above a box: prefer downward X-aligned pose, fallback to low-torque IK."""
+    """Solve a pose above a box: prefer downward-oriented (`tilt <= 15 deg`) low-torque poses."""
+    target = np.array([float(x_cm), float(y_cm), float(z_cm)], dtype=float) / 100.0
+
+    # 1) Try standard downward X-aligned grasp IK first.
     try:
         q = solve_grasp_pose(x_cm, y_cm, z_cm, seed=seed, align_x=True)
-        if max_torque_ratio(q) <= MAX_TORQUE_RATIO:
+        if max_torque_ratio(q) <= MAX_TORQUE_RATIO and gripper_tilt_deg(q) <= max_tilt_deg:
             return q
     except ValueError:
         pass
 
-    target = np.array([float(x_cm), float(y_cm), float(z_cm)], dtype=float) / 100.0
+    # 2) Search downward-oriented low-torque solutions (tilt <= max_tilt_deg) before allowing tilt.
+    yaw = float(np.arctan2(target[1], target[0]))
+    best_down: Optional[Tuple[float, float, np.ndarray]] = None
+    for down in (0.05, 0.02):
+        for j2 in (1.0, 1.4, 1.8):
+            for j3 in (0.3, 0.9, 1.5):
+                for j4 in (-0.9, -0.3, 0.3):
+                    s0 = np.array([yaw, j2, j3, j4, 0.0, 0.0], dtype=float)
+                    q_cand, err = ik_position(target, s0, fix=(4, 5), iters=250, down=down)
+                    if err < 0.003:
+                        tilt = gripper_tilt_deg(q_cand)
+                        tr = max_torque_ratio(q_cand)
+                        if tilt <= max_tilt_deg and tr <= MAX_TORQUE_RATIO:
+                            if best_down is None or (tr, tilt) < (best_down[0], best_down[1]):
+                                best_down = (tr, tilt, q_cand)
+    if best_down is not None:
+        return best_down[2]
+
+    # 3) Final fallback for far-reach targets outside vertical workspace.
     lt = ik_low_torque(target, CAPS_ARR)
     if lt is None:
         raise ValueError(f"Box target ({x_cm:.1f}, {y_cm:.1f}, {z_cm:.1f}) cm is unreachable")
@@ -385,7 +431,7 @@ def plan_pick_place_trajectory(
     box_cm: Sequence[float],
     z_table_cm: float,
     start_q: Optional[Sequence[float]] = None,
-    grasp_z_offset_cm: float = 1.2,
+    grasp_z_offset_cm: float = DEFAULT_GRASP_Z_OFFSET_CM,
     above_z_offset_cm: float = 12.0,
     lift_z_offset_cm: float = 18.0,
     box_above_z_offset_cm: float = 20.0,
@@ -587,19 +633,24 @@ class ArmController:
         speed: Optional[float] = None,
         lag_limit: float = 0.25,
         settle_timeout: float = 4.0,
+        settle_tol: float = 0.005,
     ) -> np.ndarray:
-        """Smoothly move arm joints to `q_to` (rad) with lag check and closed-loop bias settle."""
+        """Smoothly move arm joints to `q_to` (rad) with gravity feedforward and closed-loop bias settle."""
         if self.robot is None:
             raise RuntimeError("ArmController is not connected")
         spd = self.speed if speed is None else float(speed)
         target = np.asarray(q_to, dtype=float)
+        caps_arr = np.array([self.caps[i] for i in IDS], dtype=float)
+        ff_bias = gravity_feedforward_bias(target, caps=caps_arr)
+        start_bias = self.bias.copy()
 
         dur = max(float(np.abs(target - self.cur).max()) / max(spd, 1e-3), 0.5)
         steps = max(int(dur / 0.09), 3)
         for s in range(1, steps + 1):
             alpha = s / steps
             ref = self.cur + (target - self.cur) * alpha
-            self.command(ref + self.bias * (1.0 - alpha))
+            blend_bias = start_bias * (1.0 - alpha) + ff_bias * alpha
+            self.command(ref + blend_bias)
             meas = self.read_joints()
             lag = float(np.abs(meas - ref).max())
             if lag > lag_limit:
@@ -607,7 +658,8 @@ class ArmController:
                 worst_j = int(np.argmax(np.abs(meas - ref))) + 1
                 raise RuntimeError(f"Joint {worst_j} tracking lag {lag:.2f} rad > {lag_limit:.2f} rad")
 
-        self.bias = np.zeros(6, dtype=float)
+        # Warm-start settle bias from blended previous bias + target gravity feedforward.
+        self.bias = np.clip(0.5 * start_bias + 0.5 * ff_bias, -0.35, 0.35)
         t_end = time.time() + float(settle_timeout)
         meas = self.read_joints()
         while time.time() < t_end:
@@ -615,9 +667,9 @@ class ArmController:
             time.sleep(0.15)
             meas = self.read_joints()
             err = target - meas
-            if float(np.abs(err).max()) < 0.01:
+            if float(np.abs(err).max()) < float(settle_tol):
                 break
-            self.bias = np.clip(self.bias + 0.6 * err, -0.25, 0.25)
+            self.bias = np.clip(self.bias + 0.65 * err, -0.35, 0.35)
 
         self.cur = target.copy()
         return meas
@@ -710,7 +762,7 @@ class ArmController:
         box_cm: Sequence[float],
         z_table_cm: float,
         start_q: Optional[Sequence[float]] = None,
-        grasp_z_offset_cm: float = 1.2,
+        grasp_z_offset_cm: float = DEFAULT_GRASP_Z_OFFSET_CM,
         above_z_offset_cm: float = 12.0,
         lift_z_offset_cm: float = 18.0,
         box_above_z_offset_cm: float = 20.0,

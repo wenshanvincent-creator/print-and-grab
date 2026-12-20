@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PrintDock · Live Visual Twin</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      padding: 14px;
+      background: #D5D8DE;
+      color: #1F2937;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+    }
+
+    /* Main frosted outer window echoing Ref #2 (100% offline, zero CDN needed) */
+    .shell {
+      position: relative;
+      max-width: 1440px;
+      margin: 0 auto;
+      min-height: 760px;
+      border-radius: 26px;
+      background-color: #E3E5EA;
+      background-image: radial-gradient(#C2C6CF 1.35px, transparent 1.35px);
+      background-size: 22px 22px;
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      box-shadow: 0 28px 64px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 64px 1fr 248px;
+      gap: 14px;
+      padding: 16px;
+    }
+
+    @media (max-width: 1080px) {
+      .shell { grid-template-columns: 56px 1fr; }
+      .right-rail { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    }
+
+    .glass-rail {
+      background: linear-gradient(180deg, rgba(246, 247, 250, 0.84), rgba(235, 238, 243, 0.80));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.88);
+      border-radius: 20px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    .left-dock {
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 12px 8px; z-index: 20;
+    }
+    .dock-col { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .brand-mark {
+      width: 40px; height: 40px; border-radius: 12px; background: #3D4B5A;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18);
+    }
+
+    .canvas-area {
+      position: relative; display: flex; flex-direction: column; justify-content: space-between;
+      min-width: 0; padding: 4px 8px;
+    }
+    .wire-layer {
+      position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10;
+    }
+
+    .top-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      z-index: 20; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .row { display: flex; align-items: center; gap: 8px; }
+
+    .graph-grid {
+      position: relative; z-index: 20; display: grid; grid-template-columns: 4fr 8fr;
+      gap: 22px; align-items: center; flex: 1; padding: 6px 0;
+    }
+    @media (max-width: 960px) { .graph-grid { grid-template-columns: 1fr; } }
+    .col-stack { display: flex; flex-direction: column; gap: 18px; }
+    .col-center { display: flex; flex-direction: column; gap: 18px; align-items: center; }
+
+    .node-card {
+      position: relative;
+      background: linear-gradient(180deg, rgba(249, 250, 252, 0.93), rgba(239, 241, 246, 0.89));
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.92);
+      border-radius: 18px;
+      padding: 14px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04), inset 0 1px 0 #fff;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+    }
+    .node-card.active {
+      transform: translateY(-2px);
+      border-color: var(--active-color, #4B637A);
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.11), 0 0 0 2px color-mix(in srgb, var(--active-color, #4B637A) 24%, transparent), inset 0 1px 0 #fff;
+    }
+
+    .hero-card {
+      position: relative; width: 100%; padding: 14px;
+      background: linear-gradient(180deg, rgba(252, 253, 255, 0.96), rgba(240, 243, 248, 0.94));
+      border: 1.5px solid rgba(255, 255, 255, 0.96);
+      border-radius: 22px;
+      box-shadow: 0 22px 48px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+      transition: transform 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease;
+    }
+    .hero-card.active {
+      border-color: #4B637A;
+      box-shadow: 0 24px 52px rgba(15, 23, 42, 0.15), 0 0 0 2px rgba(75, 99, 122, 0.24);
+    }
+
+    .card-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .badge-ic {
+      width: 24px; height: 24px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .xs { font-size: 12px; }
+    .bold { font-weight: 700; }
+
+    .port {
+      position: absolute; width: 11px; height: 11px; border-radius: 999px;
+      border: 2px solid #F8FAFC; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+      z-index: 20; transition: transform 0.25s ease;
+    }
+
+    .coord-pill {
+      background: rgba(247, 248, 250, 0.88);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.92);
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      color: #64748B;
+      font-size: 12px;
+      padding: 6px 11px;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    button.coord-pill { cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+    button.coord-pill:hover { background: #FFFFFF; color: #0F172A; }
+
+    .seg-pill {
+      display: inline-flex; padding: 3px; border-radius: 11px;
+      background: rgba(232, 235, 241, 0.9); border: 1px solid rgba(255,255,255,0.85);
+    }
+    .seg-btn {
+      border: none; background: transparent; color: #64748B;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 8px;
+      cursor: pointer; transition: all 0.18s ease;
+    }
+    .seg-btn.active {
+      background: #FFFFFF; color: #0F172A;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+    .seg-btn.live-on {
+      background: #10B981; color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+    }
+
+    .run-pill {
+      background: linear-gradient(180deg, #566E85, #43596E);
+      color: #FFFFFF; border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 11px; padding: 6px 15px; font-size: 12px; font-weight: 700;
+      box-shadow: 0 8px 18px rgba(67, 89, 110, 0.30), inset 0 1px 0 rgba(255,255,255,0.22);
+      display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .run-pill:hover { filter: brightness(1.06); }
+    .run-pill:active { transform: scale(0.97); }
+    .run-pill:disabled { opacity: 0.55; cursor: wait; }
+
+    .icon-btn {
+      width: 40px; height: 40px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      color: #64748B; background: transparent; border: 1px solid transparent;
+      cursor: pointer; transition: all 0.18s ease;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.72); color: #1E293B; }
+    .icon-btn.active {
+      background: #FFFFFF; color: #1E293B; border-color: rgba(255, 255, 255, 0.95);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    }
+
+    .right-rail {
+      padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; z-index: 20;
+    }
+    .sub-card {
+      background: rgba(255, 255, 255, 0.78); border-radius: 16px; padding: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.95);
+    }
+    .step-ic {
+      width: 32px; height: 32px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      background: #F1F5F9; color: #94A3B8; transition: all 0.25s ease;
+    }
+    .tray-slot {
+      width: 28px; height: 28px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      color: #FFFFFF; font-family: ui-monospace, monospace; font-size: 12px; font-weight: 800;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    .cam-overlay {
+      width: 100%; border-radius: 14px; display: none; object-fit: cover;
+      border: 1px solid #CBD5E1; background: #0F172A; aspect-ratio: 16/9;
+    }
+
+    /* Animations */
+    @keyframes dashMove { to { stroke-dashoffset: -28; } }
+    .wire-flow { stroke-dasharray: 6 8; animation: dashMove 0.85s linear infinite; }
+    @keyframes nozzleSweep { 0%, 100% { transform: translateX(0px); } 50% { transform: translateX(52px); } }
+    .nozzle-run { animation: nozzleSweep 1.1s ease-in-out infinite; }
+    @keyframes scanPulse { 0%, 100% { opacity: 0.14; } 50% { opacity: 0.42; } }
+    .scan-active { animation: scanPulse 1.2s ease-in-out infinite; }
+    @keyframes pingExpand { 0% { transform: scale(0.85); opacity: 0.95; } 100% { transform: scale(2.1); opacity: 0; } }
+    .ping-circle { transform-box: fill-box; transform-origin: center; animation: pingExpand 1.3s ease-out infinite; }
+    .smooth-svg { transition: all 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+  </style>
+</head>
+<body>
+  <div class="shell" id="shell">
+    <!-- ==================== LEFT FLOATING ICON DOCK ==================== -->
+    <aside class="glass-rail left-dock">
+      <div class="brand-mark" title="PrintDock">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <rect x="3" y="3" width="18" height="4" rx="2" fill="#E2E8F0"/>
+          <path d="M7 7V15L10 18M17 7V15L14 18" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="12" cy="14" r="2.2" fill="#F97316"/>
+        </svg>
+      </div>
+
+      <div class="dock-col" id="dock-nav">
+        <button class="icon-btn" data-jump="0" title="01 · 3D Printer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="15" rx="2"/><path d="M4 10h16M10 10v3l2 2 2-2v-3M7 19h10"/></svg>
+        </button>
+        <button class="icon-btn" data-jump="1" title="02 · Overhead Vision">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button class="icon-btn" data-jump="2" title="03 · Adaptive Gripper">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M7 6v9l2 2M17 6v9l-2 2M10 12h4"/></svg>
+        </button>
+        <button class="icon-btn" data-jump="3" title="04 · Pick & Route">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"/><path d="M7.5 16l4-7 6-2"/><circle cx="11.5" cy="9" r="2"/><circle cx="18" cy="7" r="2"/></svg>
+        </button>
+        <!-- Safe Fold Rest button (in LIVE mode triggers real safe_rest!) -->
+        <button class="icon-btn" id="btn-saferest" data-jump="7" title="Safe Fold & Release (safe_rest)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"/><path d="M9.5 12.2l1.8 1.8 3.5-3.8"/></svg>
+        </button>
+      </div>
+
+      <button id="btn-loop" class="icon-btn active" title="Loop (SIM)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+      </button>
+    </aside>
+
+    <!-- ==================== CENTER INFINITE NODE CANVAS ==================== -->
+    <main class="canvas-area" id="canvas-area">
+      <svg id="wire-layer" class="wire-layer"></svg>
+
+      <!-- Top Floating Bar -->
+      <div class="top-bar">
+        <div class="row">
+          <div class="coord-pill" id="coord-readout">x: 17.4 &nbsp; y: 0.0 &nbsp; z: 53.3</div>
+          <div class="coord-pill">
+            <span id="pill-p1" style="width:11px;height:11px;border-radius:3px;background:#F97316;opacity:.35;display:inline-block;transition:opacity .3s"></span>
+            <span id="pill-p2" style="width:11px;height:11px;border-radius:3px;background:#9333EA;opacity:.35;display:inline-block;transition:opacity .3s"></span>
+            <span id="pill-p3" style="width:11px;height:11px;border-radius:3px;background:#F97316;opacity:.35;display:inline-block;transition:opacity .3s"></span>
+          </div>
+        </div>
+
+        <div class="row">
+          <!-- Mode Toggle: SIM / DRY / LIVE -->
+          <div class="seg-pill">
+            <button id="mode-sim" class="seg-btn active" title="Simulation">SIM</button>
+            <button id="mode-dry" class="seg-btn" title="Live Camera Dry-Run">DRY</button>
+            <button id="mode-live" class="seg-btn" title="Live Panthera Hardware">LIVE</button>
+          </div>
+
+          <button id="btn-step" class="coord-pill" title="Next Step (SIM)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+          </button>
+          <button id="btn-reset" class="coord-pill" title="Reset">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+          <button id="btn-run" class="run-pill">
+            <svg id="run-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span id="run-label" class="mono">RUN</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Node Graph Grid -->
+      <div class="graph-grid">
+        <!-- LEFT COLUMN: 3 Stacked Hardware/Vision Nodes -->
+        <div class="col-stack">
+          <!-- NODE 1: 3D Printer (Simulated) -->
+          <div id="node-printer" class="node-card" style="--active-color:#9333EA;">
+            <div class="port" id="port-printer-out" style="right:-6px; top:50%; margin-top:-5.5px; background:#9333EA;"></div>
+            <div class="card-hd">
+              <div class="row">
+                <span class="badge-ic" style="background:#F3E8FF;color:#9333EA;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="4" width="16" height="15" rx="2"/><path d="M4 10h16M10 10v3l2 2 2-2v-3"/></svg>
+                </span>
+                <span class="mono xs bold" style="color:#64748B;">01</span>
+              </div>
+              <div class="row mono xs" style="color:#64748B;">
+                <span style="display:inline-flex;align-items:center;gap:2px;color:#F97316;">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4-3 6-3 10a5 5 0 0 0 10 0c0-3-2-5-3-7-1 2-2 2-2 0 0-1-1-2-2-3z"/></svg>
+                  <span id="nozzle-temp">210°</span>
+                </span>
+                <span id="print-pct" class="bold" style="color:#334155;">100%</span>
+              </div>
+            </div>
+            <svg viewBox="0 0 240 104" width="100%" style="display:block;">
+              <rect x="26" y="6" width="132" height="84" rx="6" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1.8"/>
+              <rect x="18" y="88" width="148" height="10" rx="3" fill="#CBD5E1"/>
+              <line x1="30" y1="34" x2="154" y2="34" stroke="#64748B" stroke-width="2.4"/>
+              <g id="printer-nozzle" class="nozzle-run">
+                <rect x="44" y="24" width="22" height="20" rx="4" fill="#334155"/>
+                <circle cx="55" cy="34" r="4" fill="#9333EA"/>
+                <polygon points="51,44 59,44 55,53" fill="#F97316"/>
+              </g>
+              <rect x="40" y="74" width="104" height="7" rx="2" fill="#1E293B"/>
+              <rect id="bed-p1" x="50" y="60" width="16" height="14" rx="2.5" fill="#F97316" class="smooth-svg"/>
+              <rect id="bed-p2" x="84" y="62" width="16" height="12" rx="2.5" fill="#9333EA" class="smooth-svg"/>
+              <rect id="bed-p3" x="118" y="59" width="16" height="15" rx="2.5" fill="#F97316" class="smooth-svg"/>
+              <g transform="translate(202, 52)">
+                <circle cx="0" cy="0" r="26" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="4.5"/>
+                <circle id="print-ring" cx="0" cy="0" r="26" fill="none" stroke="#9333EA" stroke-width="4.5"
+                        stroke-dasharray="163.4" stroke-dashoffset="0" transform="rotate(-90)" stroke-linecap="round" class="smooth-svg"/>
+                <text id="print-ring-txt" x="0" y="4.5" text-anchor="middle" fill="#1E293B" font-size="12" font-family="ui-monospace,monospace" font-weight="700">100%</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- NODE 2: Overhead Vision (PineaCAM + Dark Pad + Caliper) -->
+          <div id="node-vision" class="node-card" style="--active-color:#F97316;">
+            <div class="port" id="port-vision-in" style="left:-6px; top:50%; margin-top:-5.5px; background:#9333EA;"></div>
+            <div class="port" id="port-vision-out-xy" style="right:-6px; top:38%; margin-top:-5.5px; background:#F97316;"></div>
+            <div class="port" id="port-vision-out-w" style="right:-6px; top:72%; margin-top:-5.5px; background:#0D9488;"></div>
+            <div class="card-hd">
+              <div class="row">
+                <span class="badge-ic" style="background:#FFEDD5;color:#EA580C;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg>
+                </span>
+                <span class="mono xs bold" style="color:#64748B;">02</span>
+              </div>
+              <span id="caliper-val" class="mono xs bold" style="color:#EA580C;">↔ 3.1</span>
+            </div>
+            <svg viewBox="0 0 240 104" width="100%" style="display:block;">
+              <rect x="64" y="3" width="38" height="20" rx="5" fill="#1E293B"/>
+              <circle cx="83" cy="13" r="6" fill="none" stroke="#F97316" stroke-width="2"/>
+              <circle cx="83" cy="13" r="2.2" fill="#F97316"/>
+              <polygon id="vision-cone" points="74,23 92,23 154,42 12,42" fill="#F97316" opacity="0.14"/>
+              <rect x="12" y="42" width="142" height="56" rx="7" fill="#1E242E" stroke="#475569" stroke-width="1.4"/>
+              <path d="M18,52V47H24 M142,47H148V52 M18,88V93H24 M142,93H148V88" fill="none" stroke="#94A3B8" stroke-width="1.5"/>
+              <g id="vis-p1" class="smooth-svg">
+                <rect x="28" y="57" width="22" height="26" rx="3" fill="#F97316"/>
+                <text x="39" y="74" text-anchor="middle" fill="#FFF" font-size="12" font-family="ui-monospace,monospace" font-weight="800">1</text>
+              </g>
+              <g id="vis-p2" class="smooth-svg">
+                <rect x="72" y="59" width="20" height="22" rx="3" fill="#9333EA"/>
+                <text x="82" y="74" text-anchor="middle" fill="#FFF" font-size="12" font-family="ui-monospace,monospace" font-weight="800">2</text>
+              </g>
+              <g id="vis-p3" class="smooth-svg">
+                <rect x="114" y="56" width="22" height="28" rx="3" fill="#F97316"/>
+                <text x="125" y="74" text-anchor="middle" fill="#FFF" font-size="12" font-family="ui-monospace,monospace" font-weight="800">3</text>
+              </g>
+              <g id="vis-caliper" class="smooth-svg">
+                <rect x="24" y="53" width="30" height="34" rx="4" fill="none" stroke="#FBBF24" stroke-width="1.8" stroke-dasharray="3 2"/>
+                <line x1="28" y1="92" x2="50" y2="92" stroke="#FBBF24" stroke-width="2"/>
+                <line x1="28" y1="88" x2="28" y2="96" stroke="#FBBF24" stroke-width="1.8"/>
+                <line x1="50" y1="88" x2="50" y2="96" stroke="#FBBF24" stroke-width="1.8"/>
+              </g>
+              <rect id="vis-b1" x="170" y="42" width="56" height="25" rx="5" fill="#FFF7ED" stroke="#F97316" stroke-width="1.6"/>
+              <text x="198" y="59" text-anchor="middle" fill="#EA580C" font-size="12" font-family="ui-monospace,monospace" font-weight="800">1</text>
+              <rect id="vis-b2" x="170" y="73" width="56" height="25" rx="5" fill="#FAF5FF" stroke="#9333EA" stroke-width="1.6"/>
+              <text x="198" y="90" text-anchor="middle" fill="#7E22CE" font-size="12" font-family="ui-monospace,monospace" font-weight="800">2</text>
+            </svg>
+          </div>
+
+          <!-- NODE 3: Adaptive Gripper Math -->
+          <div id="node-gripper" class="node-card" style="--active-color:#0D9488;">
+            <div class="port" id="port-grip-in" style="left:-6px; top:50%; margin-top:-5.5px; background:#0D9488;"></div>
+            <div class="port" id="port-grip-out" style="right:-6px; top:50%; margin-top:-5.5px; background:#0D9488;"></div>
+            <div class="card-hd">
+              <div class="row">
+                <span class="badge-ic" style="background:#CCFBF1;color:#0F766E;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M7 6v9l2 2M17 6v9l-2 2"/></svg>
+                </span>
+                <span class="mono xs bold" style="color:#64748B;">03</span>
+              </div>
+              <span id="grip-width-val" class="mono xs bold" style="color:#0F766E;">8.0 → 1.8</span>
+            </div>
+            <svg viewBox="0 0 240 82" width="100%" style="display:block;">
+              <rect x="20" y="10" width="136" height="9" rx="4" fill="#CBD5E1"/>
+              <rect id="grip-part" x="76" y="26" width="24" height="36" rx="4" fill="#F97316" opacity="0.9" class="smooth-svg"/>
+              <rect id="jaw-l" x="38" y="19" width="10" height="48" rx="3" fill="#1E293B" class="smooth-svg"/>
+              <rect id="jaw-r" x="128" y="19" width="10" height="48" rx="3" fill="#1E293B" class="smooth-svg"/>
+              <g id="grip-arrows" opacity="0" class="smooth-svg">
+                <path d="M22,42 H54" stroke="#0D9488" stroke-width="2.4" stroke-linecap="round"/>
+                <polygon points="52,37 60,42 52,47" fill="#0D9488"/>
+                <path d="M154,42 H122" stroke="#0D9488" stroke-width="2.4" stroke-linecap="round"/>
+                <polygon points="124,37 116,42 124,47" fill="#0D9488"/>
+              </g>
+              <g transform="translate(202, 42)">
+                <circle cx="0" cy="0" r="24" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+                <line x1="-18" y1="0" x2="18" y2="0" stroke="#0D9488" stroke-width="2.2"/>
+                <line x1="0" y1="-16" x2="0" y2="16" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="2 2"/>
+                <circle cx="0" cy="0" r="4" fill="#0D9488"/>
+                <text x="15" y="-12" fill="#0F766E" font-size="11" font-family="ui-monospace,monospace" font-weight="800">X</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <!-- CENTER + RIGHT CANVAS: Compact Parity Router + Hero 3D Twin / Live CAM -->
+        <div class="col-center">
+          <!-- NODE 4: Parity Router Hub -->
+          <div id="node-router" class="node-card" style="--active-color:#4B637A; width:100%; max-width:320px; padding:11px 18px;">
+            <div class="port" id="port-router-in-1" style="left:-6px; top:28%; margin-top:-5.5px; background:#9333EA;"></div>
+            <div class="port" id="port-router-in-2" style="left:-6px; top:52%; margin-top:-5.5px; background:#F97316;"></div>
+            <div class="port" id="port-router-in-3" style="left:-6px; top:76%; margin-top:-5.5px; background:#0D9488;"></div>
+            <div class="port" id="port-router-out" style="bottom:-6px; left:50%; margin-left:-5.5px; background:#4B637A;"></div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div class="row" style="gap:10px;">
+                <span id="route-odd" style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:12px;background:#FFF7ED;border:1px solid #FDBA74;transition:opacity .25s;">
+                  <span style="width:20px;height:20px;border-radius:99px;background:#F97316;color:#fff;font-family:ui-monospace,monospace;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;">1</span>
+                  <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><path d="M1 6h12M9 2l4 4-4 4" stroke="#EA580C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <svg width="18" height="16" viewBox="0 0 20 18" fill="none"><path d="M2 5l2 10h12l2-10" stroke="#EA580C" stroke-width="1.9" stroke-linejoin="round"/></svg>
+                </span>
+                <span id="route-even" style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:12px;background:#FAF5FF;border:1px solid #D8B4FE;transition:opacity .25s;">
+                  <span style="width:20px;height:20px;border-radius:99px;background:#9333EA;color:#fff;font-family:ui-monospace,monospace;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;">2</span>
+                  <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><path d="M1 6h12M9 2l4 4-4 4" stroke="#7E22CE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <svg width="18" height="16" viewBox="0 0 20 18" fill="none"><path d="M2 5l2 10h12l2-10" stroke="#7E22CE" stroke-width="1.9" stroke-linejoin="round"/></svg>
+                </span>
+              </div>
+              <span id="router-dot" style="width:11px;height:11px;border-radius:99px;background:#10B981;"></span>
+            </div>
+          </div>
+
+          <!-- NODE 5: HERO 3D ISOMETRIC DIGITAL TWIN + LIVE CAM TOGGLE -->
+          <div id="node-twin" class="hero-card">
+            <div class="port" id="port-twin-in" style="top:-6px; left:50%; margin-left:-5.5px; background:#4B637A;"></div>
+
+            <div class="card-hd">
+              <div class="row">
+                <span id="twin-state-dot" style="width:10px;height:10px;border-radius:99px;background:#10B981;"></span>
+                <span class="mono xs bold" style="color:#64748B;">04</span>
+                <!-- Toggle 3D Twin vs Real PineaCAM Annotated Photo -->
+                <div class="seg-pill" style="padding:2px;">
+                  <button id="view-3d" class="seg-btn active" style="padding:2px 8px;">3D</button>
+                  <button id="view-cam" class="seg-btn" style="padding:2px 8px;">CAM</button>
+                </div>
+              </div>
+              <div class="row mono xs" style="background:#F1F5F9;padding:4px 10px;border-radius:99px;color:#475569;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.4"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"/></svg>
+                <span id="torque-val">0.72</span>
+              </div>
+            </div>
+
+            <!-- Real PineaCAM Annotated Photo View (toggled via CAM pill) -->
+            <img id="live-cam-img" class="cam-overlay" alt="Live PineaCAM" />
+
+            <!-- 3D Isometric Workstation SVG -->
+            <svg id="twin-svg" viewBox="0 0 640 370" width="100%" style="display:block;border-radius:16px;background:linear-gradient(180deg,#EEF1F6 0%,#E3E7EE 100%);">
+              <defs>
+                <linearGradient id="deskTop" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#FFFFFF"/>
+                  <stop offset="100%" stop-color="#EDF0F5"/>
+                </linearGradient>
+                <linearGradient id="padSurf" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#2A313E"/>
+                  <stop offset="100%" stop-color="#191E26"/>
+                </linearGradient>
+                <linearGradient id="box1Top" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#F6C89F"/>
+                  <stop offset="100%" stop-color="#E4A772"/>
+                </linearGradient>
+                <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#0F172A" flood-opacity="0.12"/>
+                </filter>
+              </defs>
+
+              <g stroke="#CBD5E1" stroke-width="0.8" opacity="0.55">
+                <line x1="60" y1="220" x2="340" y2="115"/>
+                <line x1="120" y1="242" x2="400" y2="137"/>
+                <line x1="180" y1="264" x2="460" y2="159"/>
+                <line x1="240" y1="286" x2="520" y2="181"/>
+                <line x1="300" y1="308" x2="580" y2="203"/>
+              </g>
+
+              <polygon points="48,215 335,104 596,198 308,320" fill="url(#deskTop)" stroke="#CBD5E1" stroke-width="1.6" filter="url(#softShadow)"/>
+              <polygon points="48,215 308,320 308,334 48,229" fill="#CBD5E1"/>
+              <polygon points="308,320 596,198 596,212 308,334" fill="#B8C0CC"/>
+
+              <g>
+                <polygon points="150,204 294,148 390,183 246,241" fill="url(#padSurf)" stroke="#475569" stroke-width="1.6"/>
+                <circle cx="158" cy="203" r="2.2" fill="#94A3B8"/>
+                <circle cx="294" cy="153" r="2.2" fill="#94A3B8"/>
+                <circle cx="382" cy="183" r="2.2" fill="#94A3B8"/>
+                <circle cx="246" cy="236" r="2.2" fill="#94A3B8"/>
+              </g>
+
+              <g transform="translate(248, 18)">
+                <rect x="0" y="0" width="46" height="24" rx="6" fill="#1E293B" stroke="#475569" stroke-width="1.5"/>
+                <circle cx="23" cy="12" r="6.5" fill="none" stroke="#F97316" stroke-width="2"/>
+                <circle cx="23" cy="12" r="2.2" fill="#F97316"/>
+              </g>
+              <polygon id="twin-scan-cone" points="262,42 280,42 382,182 154,203" fill="#F97316" opacity="0.06" class="smooth-svg"/>
+
+              <!-- 3 Extruded 3D Workpieces -->
+              <g id="twin-p1" class="smooth-svg">
+                <polygon points="200,196 218,189 236,196 218,203" fill="#FDBA74"/>
+                <polygon points="200,196 218,203 218,218 200,211" fill="#F97316"/>
+                <polygon points="218,203 236,196 236,211 218,218" fill="#C2410C"/>
+              </g>
+              <g id="twin-p2" class="smooth-svg">
+                <polygon points="252,182 270,175 288,182 270,189" fill="#D8B4FE"/>
+                <polygon points="252,182 270,189 270,203 252,196" fill="#9333EA"/>
+                <polygon points="270,189 288,182 288,196 270,203" fill="#6B21A8"/>
+              </g>
+              <g id="twin-p3" class="smooth-svg">
+                <polygon points="304,169 322,162 340,169 322,176" fill="#FDBA74"/>
+                <polygon points="304,169 322,176 322,191 304,184" fill="#F97316"/>
+                <polygon points="322,176 340,169 340,184 322,191" fill="#C2410C"/>
+              </g>
+
+              <!-- BOX 1 (Odd · User A) -->
+              <g id="twin-box1">
+                <polygon points="410,164 490,133 550,155 470,188" fill="url(#box1Top)" stroke="#C2783E" stroke-width="1.5"/>
+                <polygon points="410,164 470,188 470,210 410,186" fill="#D4955F" stroke="#B66E35" stroke-width="1.3"/>
+                <polygon points="470,188 550,155 550,177 470,210" fill="#B87640" stroke="#9A5C29" stroke-width="1.3"/>
+                <g id="bin1-item1" opacity="0" class="smooth-svg">
+                  <polygon points="448,158 464,152 480,158 464,164" fill="#FDBA74"/>
+                  <polygon points="448,158 464,164 464,176 448,170" fill="#F97316"/>
+                  <polygon points="464,164 480,158 480,170 464,176" fill="#C2410C"/>
+                </g>
+                <g id="bin1-item2" opacity="0" class="smooth-svg">
+                  <polygon points="482,150 498,144 514,150 498,156" fill="#FDBA74"/>
+                  <polygon points="482,150 498,156 498,168 482,162" fill="#F97316"/>
+                  <polygon points="498,156 514,150 514,162 498,168" fill="#C2410C"/>
+                </g>
+                <g transform="translate(534, 84)">
+                  <circle id="ping-b1" cx="20" cy="20" r="18" fill="none" stroke="#F97316" stroke-width="2.2" opacity="0"/>
+                  <circle cx="20" cy="20" r="20" fill="#FFFFFF" stroke="#F97316" stroke-width="2" filter="url(#softShadow)"/>
+                  <circle cx="20" cy="15" r="5.5" fill="#F97316"/>
+                  <path d="M11,29 C11,22 29,22 29,29" fill="#F97316"/>
+                  <circle cx="35" cy="6" r="8" fill="#F97316"/>
+                  <text id="b1-count" x="35" y="10" text-anchor="middle" fill="#FFF" font-size="11" font-family="ui-monospace,monospace" font-weight="800">0</text>
+                </g>
+              </g>
+
+              <!-- BOX 2 (Even · User B) -->
+              <g id="twin-box2">
+                <polygon points="356,222 436,191 496,213 416,246" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+                <polygon points="356,222 416,246 416,268 356,244" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.3"/>
+                <polygon points="416,246 496,213 496,235 416,268" fill="#CBD5E1" stroke="#94A3B8" stroke-width="1.3"/>
+                <g id="bin2-item1" opacity="0" class="smooth-svg">
+                  <polygon points="406,214 422,208 438,214 422,220" fill="#D8B4FE"/>
+                  <polygon points="406,214 422,220 422,232 406,226" fill="#9333EA"/>
+                  <polygon points="422,220 438,214 438,226 422,232" fill="#6B21A8"/>
+                </g>
+                <g transform="translate(504, 210)">
+                  <circle id="ping-b2" cx="20" cy="20" r="18" fill="none" stroke="#9333EA" stroke-width="2.2" opacity="0"/>
+                  <circle cx="20" cy="20" r="20" fill="#FFFFFF" stroke="#9333EA" stroke-width="2" filter="url(#softShadow)"/>
+                  <circle cx="20" cy="15" r="5.5" fill="#9333EA"/>
+                  <path d="M11,29 C11,22 29,22 29,29" fill="#9333EA"/>
+                  <circle cx="35" cy="6" r="8" fill="#9333EA"/>
+                  <text id="b2-count" x="35" y="10" text-anchor="middle" fill="#FFF" font-size="11" font-family="ui-monospace,monospace" font-weight="800">0</text>
+                </g>
+              </g>
+
+              <path id="twin-arc" d="M218,196 Q350,62 476,158" fill="none" stroke="#F97316" stroke-width="2.8" stroke-linecap="round" class="wire-flow" opacity="0"/>
+
+              <!-- Articulated 6-DOF Panthera Robotic Arm -->
+              <g id="panthera-arm">
+                <ellipse cx="222" cy="284" rx="28" ry="15" fill="#334155" stroke="#1E293B" stroke-width="2"/>
+                <rect x="206" y="256" width="32" height="28" rx="6" fill="#475569" stroke="#1E293B" stroke-width="1.6"/>
+                <circle cx="222" cy="256" r="10" fill="#E2E8F0" stroke="#334155" stroke-width="2"/>
+                <line id="arm-link1" x1="222" y1="256" x2="188" y2="178" stroke="#F8FAFC" stroke-width="13" stroke-linecap="round"/>
+                <line id="arm-link1-core" x1="222" y1="256" x2="188" y2="178" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
+                <line id="arm-link2" x1="188" y1="178" x2="224" y2="136" stroke="#F8FAFC" stroke-width="10" stroke-linecap="round"/>
+                <line id="arm-link2-core" x1="188" y1="178" x2="224" y2="136" stroke="#475569" stroke-width="4" stroke-linecap="round"/>
+                <circle id="arm-elbow" cx="188" cy="178" r="9" fill="#1E293B" stroke="#94A3B8" stroke-width="2.5"/>
+                <g id="arm-ee" transform="translate(224,136)">
+                  <circle cx="0" cy="0" r="6.5" fill="#0D9488" stroke="#FFFFFF" stroke-width="2"/>
+                  <rect x="-12" y="6" width="24" height="4" rx="2" fill="#1E293B"/>
+                  <rect id="ee-jaw-l" x="-11" y="10" width="3.5" height="11" rx="1.5" fill="#1E293B"/>
+                  <rect id="ee-jaw-r" x="7.5" y="10" width="3.5" height="11" rx="1.5" fill="#1E293B"/>
+                  <rect id="ee-held" x="-6" y="11" width="12" height="11" rx="2" fill="#F97316" opacity="0"/>
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== RIGHT DOCKED VISUAL TELEMETRY RAIL ==================== -->
+    <aside class="right-rail glass-rail">
+      <div class="sub-card">
+        <div class="card-hd">
+          <span class="mono xs bold" style="color:#475569;" id="cycle-badge">0 / 3</span>
+          <span id="conn-dot" style="width:10px;height:10px;border-radius:99px;background:#10B981;"></span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 0;">
+          <div class="step-ic" data-si="0"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="15" rx="2"/><path d="M4 10h16"/></svg></div>
+          <div class="step-ic" data-si="1"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg></div>
+          <div class="step-ic" data-si="2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 6v9l2 2M17 6v9l-2 2"/></svg></div>
+          <div class="step-ic" data-si="3"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 5l7 7-7 7"/></svg></div>
+          <div class="step-ic" data-si="4"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg></div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;flex:1;">
+        <!-- User A / Odd Bin -->
+        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="card-hd" style="margin:0;">
+            <div class="row">
+              <div style="width:32px;height:32px;border-radius:99px;background:#FFF7ED;border:1px solid #FDBA74;display:flex;align-items:center;justify-content:center;color:#F97316;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+              </div>
+              <span class="mono xs bold" style="color:#EA580C;">#1 · 1,3</span>
+            </div>
+            <div id="bell-a" style="width:28px;height:28px;border-radius:99px;background:#F1F5F9;color:#94A3B8;display:flex;align-items:center;justify-content:center;transition:all .3s;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </div>
+          </div>
+          <div style="height:44px;border-radius:12px;background:rgba(255,247,237,.75);border:1px dashed #FDBA74;display:flex;align-items:center;justify-content:center;gap:8px;">
+            <span id="slot-a1" class="tray-slot" style="background:#F97316;opacity:.16;">1</span>
+            <span id="slot-a2" class="tray-slot" style="background:#F97316;opacity:.16;">3</span>
+          </div>
+        </div>
+
+        <!-- User B / Even Bin -->
+        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="card-hd" style="margin:0;">
+            <div class="row">
+              <div style="width:32px;height:32px;border-radius:99px;background:#FAF5FF;border:1px solid #D8B4FE;display:flex;align-items:center;justify-content:center;color:#9333EA;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+              </div>
+              <span class="mono xs bold" style="color:#7E22CE;">#2 · 2</span>
+            </div>
+            <div id="bell-b" style="width:28px;height:28px;border-radius:99px;background:#F1F5F9;color:#94A3B8;display:flex;align-items:center;justify-content:center;transition:all .3s;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </div>
+          </div>
+          <div style="height:44px;border-radius:12px;background:rgba(250,245,255,.75);border:1px dashed #D8B4FE;display:flex;align-items:center;justify-content:center;gap:8px;">
+            <span id="slot-b1" class="tray-slot" style="background:#9333EA;opacity:.16;">2</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom: Safety Torque Arc + Safe State Pill -->
+      <div class="sub-card" style="display:flex;align-items:center;justify-content:space-between;">
+        <svg width="64" height="38" viewBox="0 0 64 38">
+          <path d="M8,34 A24,24 0 0,1 56,34" fill="none" stroke="#E2E8F0" stroke-width="6" stroke-linecap="round"/>
+          <path id="tqe-arc" d="M8,34 A24,24 0 0,1 56,34" fill="none" stroke="#10B981" stroke-width="6" stroke-linecap="round"
+                stroke-dasharray="75.4" stroke-dashoffset="24" class="smooth-svg"/>
+          <text id="tqe-pct" x="32" y="33" text-anchor="middle" fill="#334155" font-size="11" font-family="ui-monospace,monospace" font-weight="700">0.42</text>
+        </svg>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+          <span id="safe-pill" class="mono xs bold" style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:8px;background:#ECFDF5;color:#059669;">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>
+            OK
+          </span>
+          <span class="mono xs" style="color:#94A3B8;" id="mode-indicator">SIM</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const SIM_FRAMES = [
+      { activeNode:'printer', stepIdx:0, wireActive:[], pct:94, temp:'210°', coord:'x: 17.4   y: 0.0   z: 53.3', torque:0.42, part:null, caliperX:28, widthStr:'↔ —', gripStr:'8.0 → 8.0', jawOpen:true, arm:{ex:188,ey:178,tx:224,ty:136}, held:null, arc:null, bedVis:[1,1,1], bin1:[0,0], bin2:[0], ping1:false, ping2:false, cycle:'0 / 3' },
+      { activeNode:'vision', stepIdx:1, wireActive:['w-print-vis','w-print-rtr'], pct:100, temp:'58°', coord:'x: 17.4   y: 0.0   z: 53.3', torque:0.42, part:1, caliperX:28, widthStr:'↔ 3.1', gripStr:'8.0 → 1.8', jawOpen:true, arm:{ex:188,ey:178,tx:224,ty:136}, held:null, arc:null, bedVis:[1,1,1], bin1:[0,0], bin2:[0], ping1:false, ping2:false, cycle:'1 / 3' },
+      { activeNode:'gripper', stepIdx:2, wireActive:['w-vis-grip','w-vis-rtr','w-grip-rtr'], pct:100, temp:'52°', coord:'x: -11.3   y: 31.7   z: 1.2', torque:0.74, part:1, caliperX:28, widthStr:'↔ 3.1', gripStr:'8.0 → 1.8', jawOpen:false, arm:{ex:196,ey:204,tx:218,ty:184}, held:'#F97316', arc:{d:'M218,196 Q350,62 464,158',color:'#F97316'}, bedVis:[0.18,1,1], bin1:[0,0], bin2:[0], ping1:false, ping2:false, cycle:'1 / 3' },
+      { activeNode:'twin', stepIdx:3, wireActive:['w-rtr-twin'], pct:100, temp:'48°', coord:'x: 35.4   y: 28.9   z: 16.1', torque:0.80, part:1, caliperX:28, widthStr:'↔ 3.1', gripStr:'1.8 → 8.0', jawOpen:true, arm:{ex:342,ey:168,tx:464,ty:140}, held:null, arc:{d:'M218,196 Q350,62 464,158',color:'#F97316'}, bedVis:[0.12,1,1], bin1:[1,0], bin2:[0], ping1:true, ping2:false, cycle:'1 / 3' },
+      { activeNode:'router', stepIdx:3, wireActive:['w-vis-grip','w-grip-rtr','w-rtr-twin'], pct:100, temp:'45°', coord:'x: 33.5   y: 12.4   z: 16.1', torque:0.76, part:2, caliperX:72, widthStr:'↔ 2.9', gripStr:'8.0 → 1.6', jawOpen:false, arm:{ex:326,ey:212,tx:422,ty:196}, held:'#9333EA', arc:{d:'M270,182 Q355,95 422,214',color:'#9333EA'}, bedVis:[0.12,0.12,1], bin1:[1,0], bin2:[1], ping1:false, ping2:true, cycle:'2 / 3' },
+      { activeNode:'gripper', stepIdx:2, wireActive:['w-vis-grip','w-grip-rtr'], pct:100, temp:'42°', coord:'x: 8.2   y: 27.4   z: 1.2', torque:0.75, part:3, caliperX:114, widthStr:'↔ 3.3', gripStr:'8.0 → 2.0', jawOpen:false, arm:{ex:266,ey:196,tx:322,ty:158}, held:'#F97316', arc:{d:'M322,169 Q415,72 498,150',color:'#F97316'}, bedVis:[0.12,0.12,0.18], bin1:[1,0], bin2:[1], ping1:false, ping2:false, cycle:'3 / 3' },
+      { activeNode:'twin', stepIdx:4, wireActive:['w-rtr-twin'], pct:100, temp:'40°', coord:'x: 35.4   y: 28.9   z: 16.1', torque:0.79, part:3, caliperX:114, widthStr:'↔ 3.3', gripStr:'2.0 → 8.0', jawOpen:true, arm:{ex:358,ey:162,tx:498,ty:132}, held:null, arc:{d:'M322,169 Q415,72 498,150',color:'#F97316'}, bedVis:[0.12,0.12,0.12], bin1:[1,1], bin2:[1], ping1:true, ping2:true, cycle:'3 / 3' },
+      { activeNode:null, stepIdx:4, wireActive:[], pct:100, temp:'36°', coord:'x: 11.2   y: 0.0   z: 6.0', torque:0.12, part:null, caliperX:28, widthStr:'✓ 3/3', gripStr:'0.0', jawOpen:true, arm:{ex:204,ey:244,tx:222,ty:226}, held:null, arc:null, bedVis:[0.12,0.12,0.12], bin1:[1,1], bin2:[1], ping1:true, ping2:true, cycle:'3 / 3', safeRest:true }
+    ];
+
+    const WIRES = [
+      { id:'w-print-vis', from:'port-printer-out', to:'port-vision-in', color:'#9333EA', mode:'h-loop' },
+      { id:'w-print-rtr', from:'port-printer-out', to:'port-router-in-1', color:'#9333EA', mode:'h' },
+      { id:'w-vis-rtr', from:'port-vision-out-xy', to:'port-router-in-2', color:'#F97316', mode:'h' },
+      { id:'w-vis-grip', from:'port-vision-out-w', to:'port-grip-in', color:'#0D9488', mode:'h-loop' },
+      { id:'w-grip-rtr', from:'port-grip-out', to:'port-router-in-3', color:'#0D9488', mode:'h' },
+      { id:'w-rtr-twin', from:'port-router-out', to:'port-twin-in', color:'#4B637A', mode:'v' },
+    ];
+
+    let appMode = 'sim'; // 'sim' | 'dry' | 'live'
+    let heroView = '3d'; // '3d' | 'cam'
+    let frameIdx = 0;
+    let playing = true;
+    let loopOn = true;
+    let simTimer = null;
+    let pollTimer = null;
+    let lastImgTs = 0;
+
+    function getPortCenter(id, rect) {
+      const el = document.getElementById(id);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - rect.left, y: r.top + r.height / 2 - rect.top };
+    }
+
+    function drawWires(activeIds) {
+      const svg = document.getElementById('wire-layer');
+      const rect = document.getElementById('canvas-area').getBoundingClientRect();
+      svg.setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
+      let out = '';
+      for (const w of WIRES) {
+        const a = getPortCenter(w.from, rect), b = getPortCenter(w.to, rect);
+        if (!a || !b) continue;
+        let d;
+        if (w.mode === 'v') {
+          const my = (a.y + b.y) / 2;
+          d = `M${a.x},${a.y} C${a.x},${my} ${b.x},${my} ${b.x},${b.y}`;
+        } else if (w.mode === 'h-loop') {
+          const midY = (a.y + b.y) / 2;
+          d = `M${a.x},${a.y} C${a.x+28},${a.y} ${a.x+28},${midY} ${(a.x+b.x)/2},${midY} C${b.x-28},${midY} ${b.x-28},${b.y} ${b.x},${b.y}`;
+        } else {
+          const dx = Math.max(48, Math.abs(b.x - a.x) * 0.48);
+          d = `M${a.x},${a.y} C${a.x+dx},${a.y} ${b.x-dx},${b.y} ${b.x},${b.y}`;
+        }
+        const on = activeIds.includes(w.id);
+        out += `<path d="${d}" fill="none" stroke="${w.color}" stroke-opacity="${on?0.35:0.24}" stroke-width="${on?4.5:1.7}" stroke-linecap="round"/>`;
+        if (on) out += `<path d="${d}" fill="none" stroke="${w.color}" stroke-width="2.4" stroke-linecap="round" class="wire-flow"/>`;
+      }
+      svg.innerHTML = out;
+    }
+
+    function applyFrame(f) {
+      ['printer','vision','gripper','router','twin'].forEach(k => {
+        document.getElementById('node-' + k).classList.toggle('active', f.activeNode === k);
+      });
+
+      document.getElementById('print-pct').textContent = f.pct + '%';
+      document.getElementById('print-ring-txt').textContent = f.pct + '%';
+      document.getElementById('nozzle-temp').textContent = f.temp;
+      document.getElementById('print-ring').setAttribute('stroke-dashoffset', String(163.4 * (1 - f.pct / 100)));
+      document.getElementById('printer-nozzle').classList.toggle('nozzle-run', f.pct < 100);
+      [0,1,2].forEach(i => {
+        const op = String(f.bedVis[i]);
+        document.getElementById('bed-p' + (i+1)).setAttribute('opacity', op);
+        document.getElementById('vis-p' + (i+1)).setAttribute('opacity', op);
+        document.getElementById('twin-p' + (i+1)).setAttribute('opacity', op);
+      });
+
+      const scanning = f.activeNode === 'vision';
+      const cone = document.getElementById('vision-cone');
+      cone.classList.toggle('scan-active', scanning);
+      cone.setAttribute('opacity', scanning ? '0.34' : '0.10');
+      document.getElementById('twin-scan-cone').setAttribute('opacity', scanning ? '0.22' : '0.05');
+      document.getElementById('caliper-val').textContent = f.widthStr;
+      const cal = document.getElementById('vis-caliper');
+      cal.setAttribute('transform', `translate(${f.caliperX - 28}, 0)`);
+      cal.setAttribute('opacity', f.part ? '1' : '0.2');
+
+      document.getElementById('grip-width-val').textContent = f.gripStr;
+      document.getElementById('jaw-l').setAttribute('x', f.jawOpen ? '38' : '64');
+      document.getElementById('jaw-r').setAttribute('x', f.jawOpen ? '128' : '102');
+      document.getElementById('grip-arrows').setAttribute('opacity', f.jawOpen ? '0' : '1');
+      document.getElementById('grip-part').setAttribute('fill', f.part === 2 ? '#9333EA' : '#F97316');
+
+      document.getElementById('route-odd').style.opacity = f.part === 2 ? '0.35' : '1';
+      document.getElementById('route-even').style.opacity = (f.part === 1 || f.part === 3) ? '0.35' : '1';
+
+      document.getElementById('coord-readout').textContent = f.coord;
+      document.getElementById('torque-val').textContent = f.torque.toFixed(2);
+      document.getElementById('tqe-pct').textContent = f.torque.toFixed(2);
+      document.getElementById('tqe-arc').setAttribute('stroke-dashoffset', String(75.4 * (1 - Math.min(1, f.torque / 0.85))));
+      document.getElementById('tqe-arc').setAttribute('stroke', f.error ? '#EF4444' : '#10B981');
+
+      ['arm-link1','arm-link1-core'].forEach(id => {
+        const el = document.getElementById(id);
+        el.setAttribute('x2', String(f.arm.ex)); el.setAttribute('y2', String(f.arm.ey));
+      });
+      ['arm-link2','arm-link2-core'].forEach(id => {
+        const el = document.getElementById(id);
+        el.setAttribute('x1', String(f.arm.ex)); el.setAttribute('y1', String(f.arm.ey));
+        el.setAttribute('x2', String(f.arm.tx)); el.setAttribute('y2', String(f.arm.ty));
+      });
+      document.getElementById('arm-elbow').setAttribute('cx', String(f.arm.ex));
+      document.getElementById('arm-elbow').setAttribute('cy', String(f.arm.ey));
+      document.getElementById('arm-ee').setAttribute('transform', `translate(${f.arm.tx},${f.arm.ty})`);
+      document.getElementById('ee-jaw-l').setAttribute('x', f.jawOpen ? '-11' : '-8.5');
+      document.getElementById('ee-jaw-r').setAttribute('x', f.jawOpen ? '7.5' : '5');
+      const heldEl = document.getElementById('ee-held');
+      heldEl.setAttribute('opacity', f.held ? '1' : '0');
+      if (f.held) heldEl.setAttribute('fill', f.held);
+
+      const arcEl = document.getElementById('twin-arc');
+      if (f.arc) {
+        arcEl.setAttribute('d', f.arc.d); arcEl.setAttribute('stroke', f.arc.color); arcEl.setAttribute('opacity', '0.9');
+      } else { arcEl.setAttribute('opacity', '0'); }
+
+      document.getElementById('bin1-item1').setAttribute('opacity', String(f.bin1[0]));
+      document.getElementById('bin1-item2').setAttribute('opacity', String(f.bin1[1]));
+      document.getElementById('bin2-item1').setAttribute('opacity', String(f.bin2[0]));
+      document.getElementById('b1-count').textContent = String(f.bin1[0] + f.bin1[1]);
+      document.getElementById('b2-count').textContent = String(f.bin2[0]);
+
+      const ping1 = document.getElementById('ping-b1'), ping2 = document.getElementById('ping-b2');
+      ping1.setAttribute('opacity', f.ping1 ? '1' : '0'); ping1.classList.toggle('ping-circle', f.ping1);
+      ping2.setAttribute('opacity', f.ping2 ? '1' : '0'); ping2.classList.toggle('ping-circle', f.ping2);
+
+      document.getElementById('slot-a1').style.opacity = f.bin1[0] ? '1' : '0.16';
+      document.getElementById('slot-a2').style.opacity = f.bin1[1] ? '1' : '0.16';
+      document.getElementById('slot-b1').style.opacity = f.bin2[0] ? '1' : '0.16';
+      document.getElementById('pill-p1').style.opacity = f.bin1[0] ? '1' : '0.32';
+      document.getElementById('pill-p2').style.opacity = f.bin2[0] ? '1' : '0.32';
+      document.getElementById('pill-p3').style.opacity = f.bin1[1] ? '1' : '0.32';
+
+      const bellA = document.getElementById('bell-a');
+      bellA.style.background = f.ping1 ? '#F97316' : '#F1F5F9'; bellA.style.color = f.ping1 ? '#FFFFFF' : '#94A3B8';
+      const bellB = document.getElementById('bell-b');
+      bellB.style.background = f.ping2 ? '#9333EA' : '#F1F5F9'; bellB.style.color = f.ping2 ? '#FFFFFF' : '#94A3B8';
+
+      document.getElementById('cycle-badge').textContent = f.cycle;
+      const safePill = document.getElementById('safe-pill');
+      if (f.error) {
+        safePill.style.background = '#FEF2F2'; safePill.style.color = '#DC2626'; safePill.textContent = '! HOLD';
+      } else if (f.safeRest) {
+        safePill.style.background = '#EEF2FF'; safePill.style.color = '#4F46E5'; safePill.textContent = '✓ REST';
+      } else {
+        safePill.style.background = '#ECFDF5'; safePill.style.color = '#059669'; safePill.textContent = '✓ OK';
+      }
+
+      document.querySelectorAll('.step-ic').forEach(el => {
+        const si = Number(el.dataset.si);
+        if (si === f.stepIdx) { el.style.background = '#4B637A'; el.style.color = '#FFFFFF'; }
+        else if (si < f.stepIdx) { el.style.background = '#ECFDF5'; el.style.color = '#059669'; }
+        else { el.style.background = '#F1F5F9'; el.style.color = '#94A3B8'; }
+      });
+
+      drawWires(f.wireActive);
+    }
+
+    // Map real run_cycle.py live JSON -> visual frame
+    function liveStateToFrame(s) {
+      const stage = s.stage || 'idle';
+      const pid = s.active_part_id;
+      const bid = s.active_box_id;
+      const doneList = s.completed_parts || [];
+      const b1c = Number((s.bin_counts && s.bin_counts['1']) || 0);
+      const b2c = Number((s.bin_counts && s.bin_counts['2']) || 0);
+      const total = Number(s.total_targets || 3);
+      const tip = s.tip_cm || [17.4, 0.0, 53.3];
+      const coord = `x: ${Number(tip[0]).toFixed(1)}   y: ${Number(tip[1]).toFixed(1)}   z: ${Number(tip[2]).toFixed(1)}`;
+
+      const partCoords = {
+        1: { calX: 28, armPick: {ex:196,ey:204,tx:218,ty:184}, arc1: 'M218,196 Q350,62 464,158', arc2: 'M218,196 Q330,90 422,214', color:'#F97316' },
+        2: { calX: 72, armPick: {ex:232,ey:198,tx:270,ty:170}, arc1: 'M270,182 Q375,65 464,158', arc2: 'M270,182 Q355,95 422,214', color:'#9333EA' },
+        3: { calX: 114, armPick: {ex:266,ey:196,tx:322,ty:158}, arc1: 'M322,169 Q415,72 498,150', arc2: 'M322,169 Q375,110 422,214', color:'#F97316' },
+      };
+      const pc = partCoords[pid] || partCoords[1];
+      const boxArm = bid === 2 ? {ex:326,ey:212,tx:422,ty:196} : {ex:342,ey:168,tx:464,ty:140};
+      const parkArm = {ex:188,ey:178,tx:224,ty:136};
+      const restArm = {ex:204,ey:244,tx:222,ty:226};
+
+      const bedVis = [1, 2, 3].map(i => doneList.includes(i) ? 0.12 : (pid === i && ['gripping','moving_to_box'].includes(stage) ? 0.18 : 1));
+      const lenX = s.len_x_cm != null ? `↔ ${Number(s.len_x_cm).toFixed(1)}` : '↔ —';
+      const targetOpen = s.target_open_cm != null ? Number(s.target_open_cm).toFixed(1) : '8.0';
+      const curW = s.gripper_width_cm != null ? Number(s.gripper_width_cm).toFixed(1) : '8.0';
+
+      let activeNode = null, stepIdx = 0, wireActive = [], arm = parkArm, jawOpen = true, held = null, arc = null, pct = 100, temp = '45°';
+      if (stage === 'printing') {
+        activeNode = 'printer'; stepIdx = 0; pct = Number(s.print_pct || 95); temp = '210°';
+      } else if (stage === 'homing' || stage === 'capturing') {
+        activeNode = 'vision'; stepIdx = 1; wireActive = ['w-print-vis']; temp = '60°';
+      } else if (stage === 'detected') {
+        activeNode = 'vision'; stepIdx = 1; wireActive = ['w-print-vis','w-print-rtr','w-vis-rtr'];
+      } else if (stage === 'planning') {
+        activeNode = 'router'; stepIdx = 2; wireActive = ['w-vis-rtr','w-vis-grip','w-grip-rtr'];
+      } else if (stage === 'picking') {
+        activeNode = 'gripper'; stepIdx = 2; wireActive = ['w-vis-grip','w-grip-rtr']; arm = pc.armPick; jawOpen = true;
+      } else if (stage === 'gripping') {
+        activeNode = 'gripper'; stepIdx = 2; wireActive = ['w-vis-grip','w-grip-rtr','w-rtr-twin']; arm = pc.armPick; jawOpen = false; held = pc.color;
+        arc = { d: bid === 2 ? pc.arc2 : pc.arc1, color: pc.color };
+      } else if (stage === 'moving_to_box') {
+        activeNode = 'twin'; stepIdx = 3; wireActive = ['w-rtr-twin']; arm = boxArm; jawOpen = false; held = pc.color;
+        arc = { d: bid === 2 ? pc.arc2 : pc.arc1, color: pc.color };
+      } else if (stage === 'dropping') {
+        activeNode = 'twin'; stepIdx = 3; wireActive = ['w-rtr-twin']; arm = boxArm; jawOpen = true;
+        arc = { d: bid === 2 ? pc.arc2 : pc.arc1, color: pc.color };
+      } else if (stage === 'homed' || stage === 'done') {
+        activeNode = 'twin'; stepIdx = 4; arm = parkArm;
+      } else if (stage === 'safe_resting' || stage === 'safe_rested') {
+        activeNode = null; stepIdx = 4; arm = restArm;
+      }
+
+      return {
+        activeNode, stepIdx, wireActive, pct, temp, coord,
+        torque: Number(s.torque_ratio ?? 0.42),
+        part: pid, caliperX: pc.calX, widthStr: lenX,
+        gripStr: `${curW} → ${targetOpen}`,
+        jawOpen, arm, held, arc, bedVis,
+        bin1: [b1c >= 1 ? 1 : 0, b1c >= 2 ? 1 : 0],
+        bin2: [b2c >= 1 ? 1 : 0],
+        ping1: b1c > 0, ping2: b2c > 0,
+        cycle: `${doneList.length} / ${total}`,
+        safeRest: stage === 'safe_rested',
+        error: Boolean(s.error),
+      };
+    }
+
+    async function pollLive() {
+      if (appMode === 'sim') return;
+      try {
+        const r = await fetch('/api/live');
+        if (!r.ok) return;
+        const data = await r.json();
+        document.getElementById('conn-dot').style.background = data.busy ? '#F97316' : '#10B981';
+        const btnRun = document.getElementById('btn-run');
+        btnRun.disabled = Boolean(data.busy);
+        document.getElementById('run-label').textContent = data.busy ? 'BUSY' : (appMode === 'dry' ? 'DRY' : 'LIVE');
+        if (data.state && data.state.stage && data.state.stage !== 'idle') {
+          applyFrame(liveStateToFrame(data.state));
+        }
+        if (data.has_debug_img && data.debug_img_mtime && data.debug_img_mtime !== lastImgTs) {
+          lastImgTs = data.debug_img_mtime;
+          document.getElementById('live-cam-img').src = '/api/debug_img?t=' + lastImgTs;
+        }
+      } catch (_) {}
+    }
+
+    function setMode(m) {
+      appMode = m;
+      document.getElementById('mode-sim').className = 'seg-btn' + (m==='sim' ? ' active' : '');
+      document.getElementById('mode-dry').className = 'seg-btn' + (m==='dry' ? ' active' : '');
+      document.getElementById('mode-live').className = 'seg-btn' + (m==='live' ? ' live-on' : '');
+      document.getElementById('mode-indicator').textContent = m.toUpperCase();
+      document.getElementById('btn-run').disabled = false;
+
+      if (m === 'sim') {
+        clearInterval(pollTimer);
+        startSim();
+      } else {
+        clearInterval(simTimer);
+        playing = false;
+        document.getElementById('run-icon').innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+        document.getElementById('run-label').textContent = m.toUpperCase();
+        pollLive();
+        clearInterval(pollTimer);
+        pollTimer = setInterval(pollLive, 350);
+      }
+    }
+
+    function setHeroView(v) {
+      heroView = v;
+      document.getElementById('view-3d').className = 'seg-btn' + (v==='3d' ? ' active' : '');
+      document.getElementById('view-cam').className = 'seg-btn' + (v==='cam' ? ' active' : '');
+      document.getElementById('twin-svg').style.display = v === '3d' ? 'block' : 'none';
+      document.getElementById('live-cam-img').style.display = v === 'cam' ? 'block' : 'none';
+      if (v === 'cam') {
+        document.getElementById('live-cam-img').src = '/api/debug_img?t=' + Date.now();
+      }
+      requestAnimationFrame(() => drawWires([]));
+    }
+
+    function startSim() {
+      clearInterval(simTimer);
+      playing = true;
+      document.getElementById('run-icon').innerHTML = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+      document.getElementById('run-label').textContent = 'SIM';
+      applyFrame(SIM_FRAMES[frameIdx]);
+      simTimer = setInterval(() => {
+        frameIdx = (frameIdx + 1) % SIM_FRAMES.length;
+        if (frameIdx === 0 && !loopOn) {
+          playing = false; clearInterval(simTimer);
+          document.getElementById('run-icon').innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+          document.getElementById('run-label').textContent = 'RUN';
+          return;
+        }
+        applyFrame(SIM_FRAMES[frameIdx]);
+      }, 2200);
+    }
+
+    document.getElementById('mode-sim').addEventListener('click', () => setMode('sim'));
+    document.getElementById('mode-dry').addEventListener('click', () => setMode('dry'));
+    document.getElementById('mode-live').addEventListener('click', () => setMode('live'));
+    document.getElementById('view-3d').addEventListener('click', () => setHeroView('3d'));
+    document.getElementById('view-cam').addEventListener('click', () => setHeroView('cam'));
+
+    document.getElementById('btn-run').addEventListener('click', async () => {
+      if (appMode === 'sim') {
+        if (playing) {
+          playing = false; clearInterval(simTimer);
+          document.getElementById('run-icon').innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+          document.getElementById('run-label').textContent = 'RUN';
+        } else {
+          frameIdx = (frameIdx + 1) % SIM_FRAMES.length;
+          startSim();
+        }
+      } else {
+        document.getElementById('btn-run').disabled = true;
+        try {
+          await fetch('/api/run_live', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ dry_run: appMode === 'dry' }),
+          });
+          pollLive();
+        } catch (_) {
+          document.getElementById('btn-run').disabled = false;
+        }
+      }
+    });
+
+    document.getElementById('btn-saferest').addEventListener('click', async () => {
+      if (appMode === 'live') {
+        await fetch('/api/safe_rest', { method: 'POST' });
+        pollLive();
+      } else {
+        playing = false; clearInterval(simTimer);
+        frameIdx = 7; applyFrame(SIM_FRAMES[7]);
+      }
+    });
+
+    document.getElementById('btn-step').addEventListener('click', () => {
+      if (appMode !== 'sim') return;
+      playing = false; clearInterval(simTimer);
+      frameIdx = (frameIdx + 1) % SIM_FRAMES.length;
+      applyFrame(SIM_FRAMES[frameIdx]);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', async () => {
+      if (appMode === 'sim') {
+        frameIdx = 0; applyFrame(SIM_FRAMES[0]);
+      } else {
+        await fetch('/api/reset_state', { method: 'POST' });
+        applyFrame(SIM_FRAMES[0]);
+      }
+    });
+
+    document.getElementById('btn-loop').addEventListener('click', (e) => {
+      loopOn = !loopOn; e.currentTarget.classList.toggle('active', loopOn);
+    });
+
+    document.querySelectorAll('#dock-nav .icon-btn').forEach(btn => {
+      if (btn.id === 'btn-saferest') return;
+      btn.addEventListener('click', () => {
+        if (appMode !== 'sim') return;
+        playing = false; clearInterval(simTimer);
+        frameIdx = Number(btn.dataset.jump);
+        applyFrame(SIM_FRAMES[frameIdx]);
+      });
+    });
+
+    window.addEventListener('resize', () => drawWires([]));
+    requestAnimationFrame(() => setMode('live'));
+  </script>
+</body>
+</html>
