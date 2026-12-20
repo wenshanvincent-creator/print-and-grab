@@ -12,6 +12,7 @@ End-to-end overhead vision, orthographic linear calibration, X-aligned grasp IK,
 | `gripper.py` | J7 gripper width ↔ radian conversion using `edge/panthera/gripper.json` (max opening `8.0 cm`), pre-computed contraction plan (`shrink_cm = 8.0 - len_x_cm`), and gentle torque-limited `GripperController`. |
 | `arm.py` | Reuses `edge/panthera/kinematics.py` (`fk`, `ik_position`, `gravity_torque`). Aligns gripper jaw closing axis (tool `y`) with arm base X axis via `j6_align_x`, validates table clearance and gravity torque ratio (`<= 0.85`), and plans named waypoints (`above_part`, `grasp`, `lift`, `above_box`, `drop`, `home`). |
 | `run_cycle.py` | Full work cycle CLI: home → snap → detect → pre-compute gripper shrink → validate trajectory → pick → place → home. |
+| `safe_rest.py` | Safe staged slow fold to `REST_Q` (`[0, 0, 0, 0, 0, 0]`) + soft torque ramp-down + motor `stop()` before power-off (prevents arm drop). |
 | `tests/test_pipeline.py` | Automated unit + synthetic OpenCV end-to-end tests. |
 
 ## Coordinate & Grasping Conventions
@@ -37,6 +38,42 @@ python -m edge.pipeline.calibrate --mode single --cm-per-px 0.035 --cam-ip 10.30
 # Or using a marker of known physical size W,H (cm):
 python -m edge.pipeline.calibrate --mode single --marker-cm 4.0,4.0 --cam-ip 10.30.246.196 --out edge/pipeline/calib.json
 ```
+
+### One-point homography calibration (recommended — touch ONLY 1 point!)
+Touch **1 point** (default: dark pad bottom-left corner `BL`, or `--anchor center`) to capture `(x0, y0, z_table_cm)` from the arm SDK; combined with the known dark pad size (`--pad-cm 35.5,24.0`) and 1 overhead photo, this automatically builds a full 3×3 homography that handles arbitrary camera orientation (`--cam-orientation 0|90|180|270`) and tilted views:
+```bash
+.venv/bin/python -m edge.pipeline.calibrate --mode single \
+  --cam-ip 10.87.245.196 \
+  --anchor BL \
+  --pad-cm 35.5,24.0 \
+  --cam-orientation 180 \
+  --work-area-cm=-24,42,5,46 \
+  --out edge/pipeline/calib.json
+```
+
+### Four-point homography calibration (optional, if pad dimensions are unknown)
+Touch the 4 corners of the dark pad (`BL, BR, TR, TL`) once to compute a 3×3 projective transform (`H_px_to_arm`) and store `pad_arm_corners_cm` + physical `work_area_cm`:
+```bash
+.venv/bin/python -m edge.pipeline.calibrate --mode four-point \
+  --cam-ip 10.87.245.196 \
+  --cam-orientation 180 \
+  --work-area-cm=-24,42,5,46 \
+  --out edge/pipeline/calib.json
+```
+
+### Touch-free recalibration after moving the camera (`--mode reproject`)
+If the arm and dark pad have not moved (only the camera tripod moved to the opposite table or got bumped), recalibrate from a single photo with **zero arm touching** (reuses saved `pad_arm_corners_cm` from `--ref-calib` or `edge/panthera/calib_points.json`):
+```bash
+.venv/bin/python -m edge.pipeline.calibrate --mode reproject \
+  --cam-ip 10.87.245.196 \
+  --cam-orientation 180 \
+  --work-area-cm=-24,42,5,46 \
+  --out edge/pipeline/calib.json
+```
+With a `homography` calibration, `detect_scene` automatically:
+- Projects `work_area_cm` into a camera-view pixel ROI (`work_roi_px`),
+- Measures `len_x_cm` directly in the arm-base XY plane (invariant to camera rotation/tilt), and
+- Numbers parts and boxes in camera-invariant arm-base coordinates (`--sort-by auto` -> `arm`).
 
 ### Offline calibration (no hardware)
 ```bash
@@ -84,7 +121,18 @@ python -m edge.pipeline.run_cycle --calib edge/pipeline/calib.json --all --grip-
 5. Open gripper → move above part (J6 aligned to X) → descend → close gripper gently (`--squeeze`, `--hold`) → lift → move above assigned box → open gripper → return to `HOME_Q`.
 6. Pressing `Ctrl+C` commands the arm to hold its current measured pose safely.
 
-## 4. Running Automated Tests
+## 4. Safe Retract & Power-Off (`safe_rest.py`)
+
+**Never cut power or call `set_stop()` directly while the arm is lifted (including at `HOME_Q`).** When finishing a session or before unplugging power, always run:
+
+```bash
+.venv/bin/python -u -m edge.pipeline.safe_rest            # staged slow fold to REST_Q + soft torque ramp-down + stop
+.venv/bin/python -u -m edge.pipeline.safe_rest --keep-j1  # fold in place without rotating J1
+```
+
+Or call `safe_rest_arm()` / `ctrl.safe_fold_and_release()` from Python.
+
+## 5. Running Automated Tests
 
 ```bash
 # With a Python environment that has numpy and opencv-python(-headless):
