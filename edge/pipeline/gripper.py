@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 _HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CALIB_PATH = os.path.normpath(os.path.join(_HERE, "..", "panthera", "gripper.json"))
 DEFAULT_MAX_OPEN_CM = 8.0
-DEFAULT_GRIP_MARGIN_CM = 0.3
+DEFAULT_GRIP_MARGIN_CM = 1.3
 DEFAULT_STALL_MINUS_RAD = -0.0094
 DEFAULT_STALL_PLUS_RAD = 1.9735
 

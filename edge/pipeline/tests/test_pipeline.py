@@ -440,5 +440,209 @@ class TestRunCycleEndToEnd(unittest.TestCase):
         self.assertEqual([(p["id"], b["id"]) for p, b in targets], [(1, 1), (3, 1)])
 
 
+class TestHomographyAndMultiView(unittest.TestCase):
+    def test_homography_four_point_roundtrip_and_persistence(self):
+        # Tilted trapezoid in image space mapped to rectangular physical pad in arm-base cm
+        px_corners = {
+            "BL": [180.0, 420.0],
+            "BR": [620.0, 410.0],
+            "TR": [590.0, 120.0],
+            "TL": [210.0, 130.0],
+        }
+        arm_corners = {
+            "BL": [-19.0, 19.0, 0.1],
+            "BR": [14.0, 19.0, 0.2],
+            "TR": [14.0, 43.0, 0.15],
+            "TL": [-19.0, 43.0, 0.05],
+        }
+        calib = Calibration.from_four_points(
+            px_corners=px_corners,
+            arm_corners_cm=arm_corners,
+            work_area_cm=[-22.0, 35.0, 12.0, 45.0],
+            cam_orientation_deg=180,
+        )
+        self.assertEqual(calib.transform, "homography")
+        self.assertAlmostEqual(calib.z_table_cm, 0.125, places=6)
+
+        for key in ("BL", "BR", "TR", "TL"):
+            u, v = px_corners[key]
+            x_exp, y_exp = arm_corners[key][:2]
+            x_got, y_got = calib.px_to_arm_cm(u, v)
+            self.assertAlmostEqual(x_got, x_exp, places=3)
+            self.assertAlmostEqual(y_got, y_exp, places=3)
+            u_back, v_back = calib.arm_cm_to_px(x_got, y_got)
+            self.assertAlmostEqual(u_back, u, places=2)
+            self.assertAlmostEqual(v_back, v, places=2)
+
+        roi = calib.work_roi_px(1280, 720)
+        self.assertIsNotNone(roi)
+        assert roi is not None
+        self.assertGreater(roi[2], 0)
+        self.assertGreater(roi[3], 0)
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "calib_h.json"
+            calib.save(path)
+            loaded = Calibration.load(path)
+            self.assertEqual(loaded.transform, "homography")
+            self.assertEqual(loaded.cam_orientation_deg, 180)
+            self.assertEqual(loaded.work_area_cm, [-22.0, 35.0, 12.0, 45.0])
+            x_l, y_l = loaded.px_to_arm_cm(400.0, 270.0)
+            x_o, y_o = calib.px_to_arm_cm(400.0, 270.0)
+            self.assertAlmostEqual(x_l, x_o, places=5)
+            self.assertAlmostEqual(y_l, y_o, places=5)
+
+    def _pad_arm_corners_from_synthetic(self, calib: Calibration, pad_bbox: tuple[int, int, int, int]):
+        px0, py0, pw, ph = pad_bbox
+        # Pixel coordinates of the 4 pad corners in the 0-deg synthetic image
+        return {
+            "TL": list(calib.px_to_arm_cm(px0, py0)),
+            "TR": list(calib.px_to_arm_cm(px0 + pw - 1, py0)),
+            "BR": list(calib.px_to_arm_cm(px0 + pw - 1, py0 + ph - 1)),
+            "BL": list(calib.px_to_arm_cm(px0, py0 + ph - 1)),
+        }
+
+    def test_opposite_table_180_reproject_invariance(self):
+        img_0, calib_lin, _, _, pad_bbox = make_synthetic_scene()
+        ref_scene = detect_scene(img_0, calib_lin)
+        pad_arm = self._pad_arm_corners_from_synthetic(calib_lin, pad_bbox)
+
+        # Simulate moving camera to opposite side of table (180-deg rotation)
+        img_180 = cv2.rotate(img_0, cv2.ROTATE_180)
+        calib_180 = Calibration.recalibrate_from_image(
+            img_180,
+            pad_arm_corners_cm=pad_arm,
+            z_table_cm=calib_lin.z_table_cm,
+            cam_orientation_deg=180,
+        )
+        scene_180 = detect_scene(img_180, calib_180)  # sort_by="auto" -> "arm"
+
+        self.assertEqual(len(scene_180["parts"]), len(ref_scene["parts"]))
+        self.assertEqual(len(scene_180["boxes"]), len(ref_scene["boxes"]))
+        self.assertEqual(scene_180["assignments"], ref_scene["assignments"])
+
+        for p_ref, p_180 in zip(ref_scene["parts"], scene_180["parts"]):
+            self.assertEqual(p_180["id"], p_ref["id"])
+            self.assertEqual(p_180["box_id"], p_ref["box_id"])
+            self.assertAlmostEqual(p_180["arm_cm"][0], p_ref["arm_cm"][0], delta=0.35)
+            self.assertAlmostEqual(p_180["arm_cm"][1], p_ref["arm_cm"][1], delta=0.35)
+            self.assertAlmostEqual(p_180["len_x_cm"], p_ref["len_x_cm"], delta=0.35)
+
+        for b_ref, b_180 in zip(ref_scene["boxes"], scene_180["boxes"]):
+            self.assertEqual(b_180["id"], b_ref["id"])
+            self.assertAlmostEqual(b_180["arm_cm"][0], b_ref["arm_cm"][0], delta=0.5)
+            self.assertAlmostEqual(b_180["arm_cm"][1], b_ref["arm_cm"][1], delta=0.5)
+
+    def test_rotated_90_len_x_cm_physical_invariance(self):
+        img_0, calib_lin, _, _, pad_bbox = make_synthetic_scene()
+        ref_scene = detect_scene(img_0, calib_lin)
+        pad_arm = self._pad_arm_corners_from_synthetic(calib_lin, pad_bbox)
+
+        # Rotate camera 90 deg clockwise -> image u/v axes swap relative to arm X/Y
+        img_90 = cv2.rotate(img_0, cv2.ROTATE_90_CLOCKWISE)
+        calib_90 = Calibration.recalibrate_from_image(
+            img_90,
+            pad_arm_corners_cm=pad_arm,
+            z_table_cm=calib_lin.z_table_cm,
+            cam_orientation_deg=90,
+        )
+        scene_90 = detect_scene(img_90, calib_90)
+
+        self.assertEqual(scene_90["assignments"], ref_scene["assignments"])
+        for p_ref, p_90 in zip(ref_scene["parts"], scene_90["parts"]):
+            self.assertEqual(p_90["id"], p_ref["id"])
+            self.assertAlmostEqual(p_90["arm_cm"][0], p_ref["arm_cm"][0], delta=0.35)
+            self.assertAlmostEqual(p_90["arm_cm"][1], p_ref["arm_cm"][1], delta=0.35)
+            # Even with 90-deg camera rotation, len_x_cm still measures physical arm X extent
+            self.assertAlmostEqual(p_90["len_x_cm"], p_ref["len_x_cm"], delta=0.35)
+
+    def test_min_box_area_cm2_rejects_small_clutter(self):
+        img, calib, _, _, _ = make_synthetic_scene()
+        # Draw a small clutter spot (60x60 px = 3600 px > min_box_area_px=2500;
+        # at 0.035 cm/px that is ~4.4 cm^2, while the synthetic boxes are ~14.7 cm^2).
+        cv2.rectangle(img, (20, 400), (80, 460), (140, 140, 140), -1)
+        scene_unfiltered = detect_scene(img, calib)
+        self.assertEqual(len(scene_unfiltered["boxes"]), 3)
+        scene_filtered = detect_scene(img, calib, min_box_area_cm2=8.0)
+        self.assertEqual(len(scene_filtered["boxes"]), 2)
+
+    def test_one_point_pad_homography_opposite_table_180(self):
+        img_0, calib_lin, _, _, pad_bbox = make_synthetic_scene()
+        ref_scene = detect_scene(img_0, calib_lin)
+        pad_arm = self._pad_arm_corners_from_synthetic(calib_lin, pad_bbox)
+        bl_x, bl_y = pad_arm["BL"]
+        pad_w = pad_arm["BR"][0] - bl_x
+        pad_h = pad_arm["TL"][1] - bl_y
+
+        # Only 1 touched point (BL) + known pad size + 1 photo from opposite table (180 deg)
+        img_180 = cv2.rotate(img_0, cv2.ROTATE_180)
+        with tempfile.TemporaryDirectory() as td:
+            img_path = Path(td) / "opp.png"
+            out_path = Path(td) / "calib_1pt.json"
+            cv2.imwrite(str(img_path), img_180)
+            rc = calib_main(
+                [
+                    "--mode",
+                    "single",
+                    f"--arm-cm={bl_x:.4f},{bl_y:.4f},{calib_lin.z_table_cm:.4f}",
+                    "--anchor",
+                    "BL",
+                    "--pad-cm",
+                    f"{pad_w:.4f},{pad_h:.4f}",
+                    "--cam-orientation",
+                    "180",
+                    "--img",
+                    str(img_path),
+                    "--out",
+                    str(out_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            calib_1pt = Calibration.load(out_path)
+            self.assertEqual(calib_1pt.transform, "homography")
+            self.assertAlmostEqual(calib_1pt.z_table_cm, calib_lin.z_table_cm, places=4)
+
+            scene_180 = detect_scene(img_180, calib_1pt)
+            self.assertEqual(scene_180["assignments"], ref_scene["assignments"])
+            for p_ref, p_got in zip(ref_scene["parts"], scene_180["parts"]):
+                self.assertAlmostEqual(p_got["arm_cm"][0], p_ref["arm_cm"][0], delta=0.35)
+                self.assertAlmostEqual(p_got["arm_cm"][1], p_ref["arm_cm"][1], delta=0.35)
+                self.assertAlmostEqual(p_got["len_x_cm"], p_ref["len_x_cm"], delta=0.35)
+
+    def test_robot_handle_pinned_until_soft_release(self):
+        from edge.pipeline.arm import ArmController, _PINNED_ROBOTS
+
+        class _FakeMotor:
+            def pos_vel_MAXtqe(self, *args, **kwargs):
+                pass
+
+            def stop(self):
+                pass
+
+        class _FakeRobot:
+            def __init__(self):
+                self.stopped = False
+
+            def motor_send_cmd(self):
+                pass
+
+            def set_stop(self):
+                self.stopped = True
+
+        fake_robot = _FakeRobot()
+        ctrl = ArmController()
+        ctrl.robot = fake_robot
+        ctrl.motors = {i: _FakeMotor() for i in range(1, 7)}
+        _PINNED_ROBOTS.append(fake_robot)
+        try:
+            self.assertIn(fake_robot, _PINNED_ROBOTS)
+            ctrl.soft_release(ramp_duration=0.02, steps=1)
+            self.assertTrue(fake_robot.stopped)
+            self.assertNotIn(fake_robot, _PINNED_ROBOTS)
+        finally:
+            if fake_robot in _PINNED_ROBOTS:
+                _PINNED_ROBOTS.remove(fake_robot)
+
+
 if __name__ == "__main__":
     unittest.main()

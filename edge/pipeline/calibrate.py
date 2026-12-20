@@ -1,15 +1,15 @@
-"""Orthographic pixel <-> arm-base XY linear calibration for Panthera-HT.
+"""Pixel <-> arm-base XY calibration for Panthera-HT + PineaCAM.
 
-Because the overhead PineaCAM photo is orthographic (正投影), with image horizontal
-axis `u` parallel to the arm-base X axis and image vertical axis `v` parallel to
-the arm-base Y axis, the coordinate transform is linear with correction constants:
-
-    x_cm = sx_cm_per_px * u + c_x_cm   (equivalently sx * (u - u0) + x0_cm)
-    y_cm = sy_cm_per_px * v + c_y_cm   (equivalently sy * (v - v0) + y0_cm)
-
-Supports single-point calibration (with known cm/px or known-size marker) and
-two-point calibration, both online (reading joints q1..q6 via Panthera SDK + FK)
-and offline (via --arm-cm / --px / --img).
+Supports two coordinate models:
+  1. ``linear`` (orthographic axis-aligned):
+         x_cm = sx_cm_per_px * u + c_x_cm
+         y_cm = sy_cm_per_px * v + c_y_cm
+     Built via ``--mode single`` or ``--mode two-point``.
+  2. ``homography`` (4-point projective transform, Plan B):
+         [x_cm, y_cm, 1]^T ~ H_px_to_arm @ [u, v, 1]^T
+     Handles arbitrary camera placement (opposite table / 180 deg, 90 deg, tilted
+     or angled overhead views) without distortion. Built via ``--mode four-point``
+     or updated touch-free from a single photo via ``--mode reproject``.
 """
 
 from __future__ import annotations
@@ -20,16 +20,81 @@ import os
 import sys
 import tempfile
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 DEFAULT_CALIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "calib.json")
+CORNER_ORDER = ("BL", "BR", "TR", "TL")
+
+# Mapping from image-space corner order (TL, TR, BR, BL) to physical pad corners
+# for each camera rotation around the overhead normal (degrees clockwise from standard).
+_ORIENTATION_TO_PHYSICAL = {
+    0: ("TL", "TR", "BR", "BL"),
+    90: ("BL", "TL", "TR", "BR"),
+    180: ("BR", "BL", "TL", "TR"),
+    270: ("TR", "BR", "BL", "TL"),
+}
+
+
+def _normalize_corners(
+    corners: Mapping[str, Sequence[float]] | Sequence[Sequence[float]],
+) -> dict[str, list[float]]:
+    """Normalize 4 corner points into a dict keyed by BL, BR, TR, TL."""
+    if isinstance(corners, Mapping):
+        out: dict[str, list[float]] = {}
+        for k in CORNER_ORDER:
+            if k not in corners:
+                raise ValueError(f"Missing corner {k!r}; expected keys {CORNER_ORDER}")
+            out[k] = [float(v) for v in corners[k]]
+        return out
+    if len(corners) != 4:
+        raise ValueError(f"Expected 4 corners ({CORNER_ORDER}), got {len(corners)}")
+    return {k: [float(v) for v in pt] for k, pt in zip(CORNER_ORDER, corners)}
+
+
+def _compute_homography(src_pts: Sequence[Sequence[float]], dst_pts: Sequence[Sequence[float]]) -> list[list[float]]:
+    """Compute 3x3 homography mapping 4 2D source points to 4 2D destination points."""
+    import numpy as np
+
+    src = np.asarray(src_pts, dtype=np.float64)
+    dst = np.asarray(dst_pts, dtype=np.float64)
+    if src.shape != (4, 2) or dst.shape != (4, 2):
+        raise ValueError(f"Homography requires 4x2 point arrays, got {src.shape} and {dst.shape}")
+
+    try:
+        import cv2
+
+        H = cv2.getPerspectiveTransform(src.astype(np.float32), dst.astype(np.float32)).astype(np.float64)
+    except Exception:
+        # Pure-NumPy DLT fallback (works even without OpenCV)
+        A = []
+        for (u, v), (x, y) in zip(src, dst):
+            A.append([-u, -v, -1.0, 0.0, 0.0, 0.0, u * x, v * x, x])
+            A.append([0.0, 0.0, 0.0, -u, -v, -1.0, u * y, v * y, y])
+        _, _, vt = np.linalg.svd(np.asarray(A, dtype=np.float64))
+        H = vt[-1].reshape(3, 3)
+        if abs(H[2, 2]) > 1e-12:
+            H = H / H[2, 2]
+
+    if not np.all(np.isfinite(H)) or abs(np.linalg.det(H)) < 1e-12:
+        raise ValueError("Degenerate 4-point correspondence: homography is singular")
+    return H.tolist()
+
+
+def _apply_homography(H: Sequence[Sequence[float]], u: float, v: float) -> tuple[float, float]:
+    h00, h01, h02 = H[0]
+    h10, h11, h12 = H[1]
+    h20, h21, h22 = H[2]
+    w = h20 * u + h21 * v + h22
+    if abs(w) < 1e-12:
+        raise ValueError(f"Homography projection singular at ({u}, {v})")
+    return ((h00 * u + h01 * v + h02) / w, (h10 * u + h11 * v + h12) / w)
 
 
 @dataclass
 class Calibration:
-    """Linear orthographic calibration between image pixels (u, v) and arm-base (x_cm, y_cm)."""
+    """Pixel (u, v) <-> arm-base (x_cm, y_cm) calibration (linear or 4-point homography)."""
 
     u0: float
     v0: float
@@ -40,6 +105,14 @@ class Calibration:
     c_x_cm: float
     c_y_cm: float
     z_table_cm: float
+    transform: str = "linear"
+    H_px_to_arm: list[list[float]] | None = None
+    H_arm_to_px: list[list[float]] | None = None
+    pad_arm_corners_cm: dict[str, list[float]] | None = None
+    pad_px_corners: dict[str, list[float]] | None = None
+    work_area_cm: list[float] | None = None
+    cam_orientation_deg: int = 0
+    parallax_offset_cm: list[float] | None = None
 
     def __post_init__(self) -> None:
         self.u0 = float(self.u0)
@@ -51,8 +124,33 @@ class Calibration:
         self.c_x_cm = float(self.c_x_cm)
         self.c_y_cm = float(self.c_y_cm)
         self.z_table_cm = float(self.z_table_cm)
-        if self.sx_cm_per_px == 0.0 or self.sy_cm_per_px == 0.0:
-            raise ValueError("sx_cm_per_px and sy_cm_per_px must be non-zero")
+        self.transform = str(self.transform or "linear")
+        self.cam_orientation_deg = int(self.cam_orientation_deg) % 360
+
+        if self.transform not in ("linear", "homography"):
+            raise ValueError(f"Unsupported transform type: {self.transform!r}")
+
+        if self.transform == "linear":
+            if self.sx_cm_per_px == 0.0 or self.sy_cm_per_px == 0.0:
+                raise ValueError("sx_cm_per_px and sy_cm_per_px must be non-zero")
+        else:
+            if self.H_px_to_arm is None:
+                raise ValueError("homography transform requires H_px_to_arm")
+            import numpy as np
+
+            H = np.asarray(self.H_px_to_arm, dtype=np.float64)
+            if H.shape != (3, 3):
+                raise ValueError(f"H_px_to_arm must be 3x3, got {H.shape}")
+            self.H_px_to_arm = H.tolist()
+            if self.H_arm_to_px is None:
+                self.H_arm_to_px = np.linalg.inv(H).tolist()
+            else:
+                self.H_arm_to_px = np.asarray(self.H_arm_to_px, dtype=np.float64).tolist()
+
+        if self.work_area_cm is not None:
+            if len(self.work_area_cm) != 4:
+                raise ValueError("work_area_cm must be [x_min, x_max, y_min, y_max]")
+            self.work_area_cm = [float(v) for v in self.work_area_cm]
 
     @classmethod
     def from_single_point(
@@ -68,12 +166,9 @@ class Calibration:
         sy_cm_per_px: float | None = None,
         flip_x: bool = False,
         flip_y: bool = True,
+        work_area_cm: Sequence[float] | None = None,
     ) -> "Calibration":
-        """Build linear calibration from 1 reference point and pixel scale.
-
-        By default `flip_y=True` because image `v` increases downward while arm Y
-        increases upward/forward in the overhead view.
-        """
+        """Build linear calibration from 1 reference point and pixel scale."""
         if sx_cm_per_px is None or sy_cm_per_px is None:
             if cm_per_px is None:
                 raise ValueError("Provide either cm_per_px or both sx_cm_per_px and sy_cm_per_px")
@@ -103,6 +198,8 @@ class Calibration:
             c_x_cm=c_x,
             c_y_cm=c_y,
             z_table_cm=float(z_table_cm),
+            transform="linear",
+            work_area_cm=list(work_area_cm) if work_area_cm is not None else None,
         )
 
     @classmethod
@@ -114,6 +211,7 @@ class Calibration:
         p2_arm_cm: Sequence[float],
         *,
         z_table_cm: float | None = None,
+        work_area_cm: Sequence[float] | None = None,
     ) -> "Calibration":
         """Solve sx, sy, c_x, c_y, z_table_cm directly from two calibration points."""
         u1, v1 = float(p1_px[0]), float(p1_px[1])
@@ -154,29 +252,287 @@ class Calibration:
             c_x_cm=c_x,
             c_y_cm=c_y,
             z_table_cm=z_tab,
+            transform="linear",
+            work_area_cm=list(work_area_cm) if work_area_cm is not None else None,
+        )
+
+    @classmethod
+    def from_four_points(
+        cls,
+        px_corners: Mapping[str, Sequence[float]] | Sequence[Sequence[float]],
+        arm_corners_cm: Mapping[str, Sequence[float]] | Sequence[Sequence[float]],
+        *,
+        z_table_cm: float | None = None,
+        work_area_cm: Sequence[float] | None = None,
+        cam_orientation_deg: int = 0,
+    ) -> "Calibration":
+        """Build 4-point projective (homography) calibration for arbitrary camera view/tilt.
+
+        Accepts either dicts keyed by ``{"BL", "BR", "TR", "TL"}`` or 4-element sequences
+        in ``(BL, BR, TR, TL)`` order. Arm corners may be 2D ``[x, y]`` or 3D ``[x, y, z]``.
+        """
+        import numpy as np
+
+        px_map = _normalize_corners(px_corners)
+        arm_map_raw = _normalize_corners(arm_corners_cm)
+
+        if z_table_cm is not None:
+            z_tab = float(z_table_cm)
+        else:
+            zs = [pt[2] for pt in arm_map_raw.values() if len(pt) >= 3]
+            z_tab = float(sum(zs) / len(zs)) if zs else 0.0
+
+        arm_map = {k: [pt[0], pt[1]] for k, pt in arm_map_raw.items()}
+        src = [px_map[k][:2] for k in CORNER_ORDER]
+        dst = [arm_map[k] for k in CORNER_ORDER]
+
+        H_px_to_arm = _compute_homography(src, dst)
+        H_arm_to_px = np.linalg.inv(np.asarray(H_px_to_arm, dtype=np.float64)).tolist()
+
+        # Estimate local linear scale at pad center for legacy/diagnostic consumers.
+        uc = sum(p[0] for p in src) / 4.0
+        vc = sum(p[1] for p in src) / 4.0
+        xc, yc = _apply_homography(H_px_to_arm, uc, vc)
+        xu, yu = _apply_homography(H_px_to_arm, uc + 1.0, vc)
+        xv, yv = _apply_homography(H_px_to_arm, uc, vc + 1.0)
+        sx_approx = float(np.hypot(xu - xc, yu - yc)) or 0.1
+        sy_approx = float(np.hypot(xv - xc, yv - yc)) or 0.1
+        if xu - xc < 0:
+            sx_approx = -sx_approx
+        if yv - yc < 0:
+            sy_approx = -sy_approx
+
+        bl_px = px_map["BL"]
+        bl_arm = arm_map["BL"]
+        return cls(
+            u0=bl_px[0],
+            v0=bl_px[1],
+            x0_cm=bl_arm[0],
+            y0_cm=bl_arm[1],
+            sx_cm_per_px=sx_approx,
+            sy_cm_per_px=sy_approx,
+            c_x_cm=bl_arm[0] - sx_approx * bl_px[0],
+            c_y_cm=bl_arm[1] - sy_approx * bl_px[1],
+            z_table_cm=z_tab,
+            transform="homography",
+            H_px_to_arm=H_px_to_arm,
+            H_arm_to_px=H_arm_to_px,
+            pad_arm_corners_cm=arm_map,
+            pad_px_corners={k: [px_map[k][0], px_map[k][1]] for k in CORNER_ORDER},
+            work_area_cm=list(work_area_cm) if work_area_cm is not None else None,
+            cam_orientation_deg=int(cam_orientation_deg) % 360,
+        )
+
+    @classmethod
+    def recalibrate_from_image(
+        cls,
+        img,
+        pad_arm_corners_cm: Mapping[str, Sequence[float]],
+        z_table_cm: float,
+        *,
+        cam_orientation_deg: int = 0,
+        work_area_cm: Sequence[float] | None = None,
+        search_roi: tuple[int, int, int, int] | None = None,
+        dark_gray_max: int = 125,
+        dark_sat_max: int = 90,
+    ) -> "Calibration":
+        """Touch-free camera recalibration from a single photo using saved pad physical corners."""
+        px_corners = detect_dark_pad_corners(
+            img,
+            cam_orientation_deg=cam_orientation_deg,
+            work_roi=search_roi,
+            dark_gray_max=dark_gray_max,
+            dark_sat_max=dark_sat_max,
+        )
+        return cls.from_four_points(
+            px_corners=px_corners,
+            arm_corners_cm=pad_arm_corners_cm,
+            z_table_cm=z_table_cm,
+            work_area_cm=work_area_cm,
+            cam_orientation_deg=cam_orientation_deg,
+        )
+
+    @classmethod
+    def from_one_point_pad(
+        cls,
+        img,
+        anchor_arm_cm: Sequence[float],
+        *,
+        pad_size_cm: Sequence[float] = (35.5, 24.0),
+        anchor: str = "BL",
+        cam_orientation_deg: int = 0,
+        work_area_cm: Sequence[float] | None = None,
+        search_roi: tuple[int, int, int, int] | None = None,
+        dark_gray_max: int = 125,
+        dark_sat_max: int = 90,
+    ) -> "Calibration":
+        """Build full 4-point homography calibration from ONLY 1 touched point + 1 overhead photo.
+
+        Uses the single touched arm tip `(x0, y0, z_table)` at `anchor` (`BL`, `BR`, `TR`, `TL`,
+        or `center`) together with the known physical dark pad dimensions `pad_size_cm=(W, H)` to
+        derive all 4 physical pad corners, then matches them to the 4 pad corners detected in `img`.
+        """
+        if len(anchor_arm_cm) < 3:
+            raise ValueError(f"anchor_arm_cm must be (x, y, z) in cm, got {anchor_arm_cm!r}")
+        x0, y0, z0 = float(anchor_arm_cm[0]), float(anchor_arm_cm[1]), float(anchor_arm_cm[2])
+        w_cm, h_cm = float(pad_size_cm[0]), float(pad_size_cm[1])
+        if w_cm <= 0 or h_cm <= 0:
+            raise ValueError(f"pad_size_cm must be positive, got {pad_size_cm!r}")
+
+        anc = str(anchor).upper()
+        if anc == "BL":
+            x_bl, y_bl = x0, y0
+        elif anc == "BR":
+            x_bl, y_bl = x0 - w_cm, y0
+        elif anc == "TR":
+            x_bl, y_bl = x0 - w_cm, y0 - h_cm
+        elif anc == "TL":
+            x_bl, y_bl = x0, y0 - h_cm
+        elif anc == "CENTER":
+            x_bl, y_bl = x0 - 0.5 * w_cm, y0 - 0.5 * h_cm
+        else:
+            raise ValueError(f"anchor must be one of BL, BR, TR, TL, center; got {anchor!r}")
+
+        pad_arm_corners = {
+            "BL": [x_bl, y_bl],
+            "BR": [x_bl + w_cm, y_bl],
+            "TR": [x_bl + w_cm, y_bl + h_cm],
+            "TL": [x_bl, y_bl + h_cm],
+        }
+        return cls.recalibrate_from_image(
+            img,
+            pad_arm_corners_cm=pad_arm_corners,
+            z_table_cm=z0,
+            cam_orientation_deg=cam_orientation_deg,
+            work_area_cm=work_area_cm,
+            search_roi=search_roi,
+            dark_gray_max=dark_gray_max,
+            dark_sat_max=dark_sat_max,
         )
 
     def px_to_arm_cm(self, u: float, v: float) -> tuple[float, float]:
-        """Map image pixel (u, v) to arm-base (x_cm, y_cm)."""
-        x_cm = self.sx_cm_per_px * float(u) + self.c_x_cm
-        y_cm = self.sy_cm_per_px * float(v) + self.c_y_cm
+        """Map image pixel (u, v) to arm-base (x_cm, y_cm), including optional parallax offset."""
+        if self.transform == "homography" and self.H_px_to_arm is not None:
+            x_cm, y_cm = _apply_homography(self.H_px_to_arm, float(u), float(v))
+        else:
+            x_cm = self.sx_cm_per_px * float(u) + self.c_x_cm
+            y_cm = self.sy_cm_per_px * float(v) + self.c_y_cm
+        if self.parallax_offset_cm is not None and len(self.parallax_offset_cm) == 2:
+            x_cm += float(self.parallax_offset_cm[0])
+            y_cm += float(self.parallax_offset_cm[1])
         return (x_cm, y_cm)
 
     def arm_cm_to_px(self, x_cm: float, y_cm: float) -> tuple[float, float]:
         """Inverse map from arm-base (x_cm, y_cm) to image pixel (u, v)."""
-        u = (float(x_cm) - self.c_x_cm) / self.sx_cm_per_px
-        v = (float(y_cm) - self.c_y_cm) / self.sy_cm_per_px
+        x_val, y_val = float(x_cm), float(y_cm)
+        if self.parallax_offset_cm is not None and len(self.parallax_offset_cm) == 2:
+            x_val -= float(self.parallax_offset_cm[0])
+            y_val -= float(self.parallax_offset_cm[1])
+        if self.transform == "homography" and self.H_arm_to_px is not None:
+            return _apply_homography(self.H_arm_to_px, x_val, y_val)
+        u = (x_val - self.c_x_cm) / self.sx_cm_per_px
+        v = (y_val - self.c_y_cm) / self.sy_cm_per_px
         return (u, v)
 
-    def px_size_to_cm(self, w_px: float, h_px: float) -> tuple[float, float]:
+    def px_points_to_arm_cm(self, pts_uv) -> Any:
+        """Batch-project an Nx2 array of pixel coordinates (u, v) into arm-base (x_cm, y_cm)."""
+        import numpy as np
+
+        pts = np.asarray(pts_uv, dtype=np.float64).reshape(-1, 2)
+        if pts.shape[0] == 0:
+            return np.zeros((0, 2), dtype=np.float64)
+        if self.transform == "homography" and self.H_px_to_arm is not None:
+            H = np.asarray(self.H_px_to_arm, dtype=np.float64)
+            ones = np.ones((pts.shape[0], 1), dtype=np.float64)
+            hom = np.hstack([pts, ones]) @ H.T
+            w = hom[:, 2:3]
+            out = hom[:, :2] / w
+        else:
+            out = np.empty_like(pts, dtype=np.float64)
+            out[:, 0] = self.sx_cm_per_px * pts[:, 0] + self.c_x_cm
+            out[:, 1] = self.sy_cm_per_px * pts[:, 1] + self.c_y_cm
+        if self.parallax_offset_cm is not None and len(self.parallax_offset_cm) == 2:
+            out[:, 0] += float(self.parallax_offset_cm[0])
+            out[:, 1] += float(self.parallax_offset_cm[1])
+        return out
+
+    def px_size_to_cm(
+        self,
+        w_px: float,
+        h_px: float,
+        *,
+        center_px: Sequence[float] | None = None,
+    ) -> tuple[float, float]:
         """Convert axis-aligned pixel extents (w_px, h_px) to physical (len_x_cm, len_y_cm)."""
+        if self.transform == "homography" and self.H_px_to_arm is not None and center_px is not None:
+            u, v = float(center_px[0]), float(center_px[1])
+            hw, hh = 0.5 * float(w_px), 0.5 * float(h_px)
+            corners = self.px_points_to_arm_cm(
+                [[u - hw, v - hh], [u + hw, v - hh], [u + hw, v + hh], [u - hw, v + hh]]
+            )
+            return (
+                float(corners[:, 0].max() - corners[:, 0].min()),
+                float(corners[:, 1].max() - corners[:, 1].min()),
+            )
         return (
             abs(self.sx_cm_per_px) * float(w_px),
             abs(self.sy_cm_per_px) * float(h_px),
         )
 
-    def to_dict(self) -> dict[str, float]:
-        return asdict(self)
+    def work_roi_px(
+        self,
+        img_w: int,
+        img_h: int,
+        work_area_cm: Sequence[float] | None = None,
+        pad_px: int = 8,
+    ) -> tuple[int, int, int, int] | None:
+        """Project physical work area ``[x_min, x_max, y_min, y_max]`` into clamped pixel ``(x0, y0, w, h)``."""
+        area = self.work_area_cm if work_area_cm is None else [float(v) for v in work_area_cm]
+        if area is None:
+            return None
+        x_min, x_max, y_min, y_max = area
+        pts_px = [
+            self.arm_cm_to_px(x_min, y_min),
+            self.arm_cm_to_px(x_max, y_min),
+            self.arm_cm_to_px(x_max, y_max),
+            self.arm_cm_to_px(x_min, y_max),
+        ]
+        us = [p[0] for p in pts_px]
+        vs = [p[1] for p in pts_px]
+        x0 = max(0, min(img_w - 1, int(round(min(us))) - pad_px))
+        y0 = max(0, min(img_h - 1, int(round(min(vs))) - pad_px))
+        x1 = max(x0 + 1, min(img_w, int(round(max(us))) + pad_px))
+        y1 = max(y0 + 1, min(img_h, int(round(max(vs))) + pad_px))
+        return (x0, y0, x1 - x0, y1 - y0)
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
+            "transform": self.transform,
+            "u0": self.u0,
+            "v0": self.v0,
+            "x0_cm": self.x0_cm,
+            "y0_cm": self.y0_cm,
+            "sx_cm_per_px": self.sx_cm_per_px,
+            "sy_cm_per_px": self.sy_cm_per_px,
+            "c_x_cm": self.c_x_cm,
+            "c_y_cm": self.c_y_cm,
+            "z_table_cm": self.z_table_cm,
+        }
+        if self.H_px_to_arm is not None:
+            d["H_px_to_arm"] = self.H_px_to_arm
+        if self.H_arm_to_px is not None:
+            d["H_arm_to_px"] = self.H_arm_to_px
+        if self.pad_arm_corners_cm is not None:
+            d["pad_arm_corners_cm"] = self.pad_arm_corners_cm
+        if self.pad_px_corners is not None:
+            d["pad_px_corners"] = self.pad_px_corners
+        if self.work_area_cm is not None:
+            d["work_area_cm"] = self.work_area_cm
+        if self.cam_orientation_deg:
+            d["cam_orientation_deg"] = self.cam_orientation_deg
+        if self.parallax_offset_cm is not None:
+            d["parallax_offset_cm"] = [float(self.parallax_offset_cm[0]), float(self.parallax_offset_cm[1])]
+        return d
 
     def save(self, path: str | os.PathLike[str] = DEFAULT_CALIB_PATH) -> str:
         p = Path(path)
@@ -192,9 +548,43 @@ class Calibration:
         with p.open("r", encoding="utf-8") as f:
             data = json.load(f)
 
+        transform = str(data.get("transform", "homography" if "H_px_to_arm" in data else "linear"))
+        z_table = float(data.get("z_table_cm", 0.0))
+        work_area = data.get("work_area_cm")
+        cam_orient = int(data.get("cam_orientation_deg", 0))
+        parallax = data.get("parallax_offset_cm")
+
+        if transform == "homography":
+            H = data["H_px_to_arm"]
+            H_inv = data.get("H_arm_to_px")
+            sx = float(data.get("sx_cm_per_px", 0.1))
+            sy = float(data.get("sy_cm_per_px", -0.1))
+            u0 = float(data.get("u0", 0.0))
+            v0 = float(data.get("v0", 0.0))
+            x0 = float(data.get("x0_cm", 0.0))
+            y0 = float(data.get("y0_cm", 0.0))
+            return cls(
+                u0=u0,
+                v0=v0,
+                x0_cm=x0,
+                y0_cm=y0,
+                sx_cm_per_px=sx,
+                sy_cm_per_px=sy,
+                c_x_cm=float(data.get("c_x_cm", x0 - sx * u0)),
+                c_y_cm=float(data.get("c_y_cm", y0 - sy * v0)),
+                z_table_cm=z_table,
+                transform="homography",
+                H_px_to_arm=H,
+                H_arm_to_px=H_inv,
+                pad_arm_corners_cm=data.get("pad_arm_corners_cm"),
+                pad_px_corners=data.get("pad_px_corners"),
+                work_area_cm=work_area,
+                cam_orientation_deg=cam_orient,
+                parallax_offset_cm=parallax,
+            )
+
         sx = float(data["sx_cm_per_px"])
         sy = float(data["sy_cm_per_px"])
-        z_table = float(data.get("z_table_cm", 0.0))
 
         if "c_x_cm" in data:
             c_x = float(data["c_x_cm"])
@@ -224,6 +614,11 @@ class Calibration:
             c_x_cm=c_x,
             c_y_cm=c_y,
             z_table_cm=z_table,
+            transform="linear",
+            pad_arm_corners_cm=data.get("pad_arm_corners_cm"),
+            pad_px_corners=data.get("pad_px_corners"),
+            work_area_cm=work_area,
+            cam_orientation_deg=cam_orient,
         )
 
 
@@ -249,6 +644,98 @@ def read_arm_tip_cm(samples: int = 5) -> tuple[float, float, float]:
     return joints_to_tip_cm(q)
 
 
+def detect_dark_pad_corners(
+    img,
+    *,
+    cam_orientation_deg: int = 0,
+    work_roi: tuple[int, int, int, int] | None = None,
+    dark_gray_max: int = 125,
+    dark_sat_max: int = 90,
+) -> dict[str, list[float]]:
+    """Detect the 4 corners of the dark pad in ``img`` and map them to physical ``BL, BR, TR, TL``.
+
+    First extracts the dark pad mask, finds its 4 extreme corners in image space
+    (``img_TL, img_TR, img_BR, img_BL``), then applies ``cam_orientation_deg`` (0, 90, 180, 270)
+    to assign physical pad corner labels.
+    """
+    import cv2
+    import numpy as np
+    from .vision import detect_dark_area
+
+    orient = int(cam_orientation_deg) % 360
+    if orient not in _ORIENTATION_TO_PHYSICAL:
+        raise ValueError(f"cam_orientation_deg must be one of 0, 90, 180, 270; got {cam_orientation_deg}")
+
+    pad_mask, _ = detect_dark_area(
+        img,
+        dark_gray_max=dark_gray_max,
+        dark_sat_max=dark_sat_max,
+        work_roi=work_roi,
+    )
+    cnts, _ = cv2.findContours(pad_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cnts:
+        raise RuntimeError("No dark pad contour found")
+    best = max(cnts, key=cv2.contourArea)
+    hull = cv2.convexHull(best).reshape(-1, 2).astype(np.float64)
+
+    # Try polygonal 4-corner approximation first; fall back to hull sum/diff extrema.
+    peri = cv2.arcLength(hull.astype(np.float32), True)
+    quad = None
+    for eps_frac in (0.02, 0.03, 0.04, 0.05, 0.06):
+        approx = cv2.approxPolyDP(hull.astype(np.float32), eps_frac * peri, True).reshape(-1, 2)
+        if len(approx) == 4:
+            quad = approx.astype(np.float64)
+            break
+
+    pts = quad if quad is not None else hull
+    s = pts[:, 0] + pts[:, 1]
+    d = pts[:, 0] - pts[:, 1]
+    img_tl = pts[int(np.argmin(s))]
+    img_br = pts[int(np.argmax(s))]
+    img_tr = pts[int(np.argmax(d))]
+    img_bl = pts[int(np.argmin(d))]
+    img_ordered = (img_tl, img_tr, img_br, img_bl)
+
+    phys_labels = _ORIENTATION_TO_PHYSICAL[orient]
+    return {
+        label: [round(float(pt[0]), 2), round(float(pt[1]), 2)]
+        for label, pt in zip(phys_labels, img_ordered)
+    }
+
+
+def load_reference_pad_arm_corners(
+    ref_path: str | os.PathLike[str] | None = None,
+) -> tuple[dict[str, list[float]], float, list[float] | None]:
+    """Load saved physical pad corners (BL, BR, TR, TL) and z_table_cm from calib.json or calib_points.json."""
+    if ref_path is not None and os.path.exists(ref_path):
+        data = json.load(open(ref_path, "r", encoding="utf-8"))
+        if "pad_arm_corners_cm" in data and data["pad_arm_corners_cm"]:
+            return (
+                _normalize_corners(data["pad_arm_corners_cm"]),
+                float(data.get("z_table_cm", 0.0)),
+                data.get("work_area_cm"),
+            )
+        if "points" in data and all(k in data["points"] for k in CORNER_ORDER):
+            # Legacy edge/panthera/calib_points.json (tip is in metres)
+            pts = {k: [float(v) * 100.0 for v in data["points"][k]["tip"]] for k in CORNER_ORDER}
+            z_tab = sum(pts[k][2] for k in CORNER_ORDER) / 4.0
+            return ({k: pts[k][:2] for k in CORNER_ORDER}, z_tab, None)
+
+    legacy = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "panthera", "calib_points.json")
+    )
+    if os.path.exists(legacy):
+        data = json.load(open(legacy, "r", encoding="utf-8"))
+        if "points" in data and all(k in data["points"] for k in CORNER_ORDER):
+            pts = {k: [float(v) * 100.0 for v in data["points"][k]["tip"]] for k in CORNER_ORDER}
+            z_tab = sum(pts[k][2] for k in CORNER_ORDER) / 4.0
+            return ({k: pts[k][:2] for k in CORNER_ORDER}, z_tab, None)
+
+    raise FileNotFoundError(
+        "No reference pad_arm_corners_cm found; run --mode four-point once or pass --ref-calib."
+    )
+
+
 def detect_calibration_marker(
     img,
     *,
@@ -256,11 +743,7 @@ def detect_calibration_marker(
     val_min: int = 80,
     min_area_px: float = 100.0,
 ) -> tuple[float, float, float, float]:
-    """Locate a calibration marker blob in an overhead BGR image.
-
-    Returns:
-        (u, v, w_px, h_px): marker centroid and axis-aligned pixel width/height.
-    """
+    """Locate a calibration marker blob in an overhead BGR image."""
     import cv2
     import numpy as np
 
@@ -272,7 +755,6 @@ def detect_calibration_marker(
     cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cnts = [c for c in cnts if cv2.contourArea(c) >= min_area_px]
     if not cnts:
-        # Fallback: bright blob against dark background
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         _, thresh = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         cnts, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -312,21 +794,51 @@ def _load_or_grab_image(img_path: str | None, cam_ip: str):
 
 def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        description="Orthographic pixel <-> arm-base XY linear calibration."
+        description="Pixel <-> arm-base XY calibration (linear or 4-point homography)."
     )
     ap.add_argument(
         "--mode",
-        choices=("single", "two-point"),
+        choices=("single", "two-point", "four-point", "reproject"),
         default="single",
-        help="Calibration mode: single point + scale, or two points.",
+        help="Calibration mode: single, two-point, four-point (homography), or reproject (touch-free).",
     )
     ap.add_argument("--out", default=DEFAULT_CALIB_PATH, help="Output calib.json path")
     ap.add_argument("--cam-ip", default="10.30.246.196", help="PineaCAM IP address")
-    ap.add_argument("--img", help="Offline image path (used when --px is omitted or --marker-cm is used)")
+    ap.add_argument("--img", help="Offline image path")
+    ap.add_argument(
+        "--cam-orientation",
+        type=int,
+        choices=(0, 90, 180, 270),
+        default=0,
+        help="Camera rotation around overhead normal (180 = opposite side of table).",
+    )
+    ap.add_argument(
+        "--work-area-cm",
+        help="Optional physical workspace bounds xmin,xmax,ymin,ymax (cm) for auto pixel ROI.",
+    )
+    ap.add_argument(
+        "--search-roi",
+        help="Optional pixel search ROI x0,y0,w,h when auto-detecting dark pad corners.",
+    )
+    ap.add_argument(
+        "--ref-calib",
+        help="Reference calib.json (or calib_points.json) supplying saved pad_arm_corners_cm for --mode reproject.",
+    )
 
     # Single-point options
     ap.add_argument("--arm-cm", help="Offline arm tip coordinate x,y,z in cm")
     ap.add_argument("--px", help="Calibration point pixel u,v")
+    ap.add_argument(
+        "--pad-cm",
+        default="35.5,24.0",
+        help="Known dark pad physical size W,H in cm for 1-point homography (default: 35.5,24.0)",
+    )
+    ap.add_argument(
+        "--anchor",
+        choices=("BL", "BR", "TR", "TL", "center"),
+        default="BL",
+        help="Which pad point the arm touches in 1-point homography mode (default: BL)",
+    )
     ap.add_argument("--cm-per-px", type=float, help="Known isotropic scale in cm/px")
     ap.add_argument("--marker-cm", help="Known marker physical size W,H in cm")
     ap.add_argument("--marker-px", help="Known marker pixel size W,H (offline alternative to --img)")
@@ -352,6 +864,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--px2", help="Point 2 image pixel u,v")
     ap.add_argument("--img1", help="Point 1 offline image path")
     ap.add_argument("--img2", help="Point 2 offline image path")
+
+    # Four-point options (BL, BR, TR, TL)
+    for key in ("bl", "br", "tr", "tl"):
+        ap.add_argument(f"--arm-cm-{key}", help=f"Pad {key.upper()} arm tip x,y,z in cm")
+        ap.add_argument(f"--px-{key}", help=f"Pad {key.upper()} image pixel u,v")
     return ap
 
 
@@ -359,57 +876,77 @@ def main(argv: list[str] | None = None) -> int:
     ap = build_arg_parser()
     args = ap.parse_args(argv)
     used_hardware = False
+    work_area = list(_parse_floats(args.work_area_cm, 4, "--work-area-cm")) if args.work_area_cm else None
+    search_roi = (
+        tuple(int(v) for v in _parse_floats(args.search_roi, 4, "--search-roi"))
+        if args.search_roi
+        else None
+    )
 
     if args.mode == "single":
         if args.arm_cm:
             x0, y0, z0 = _parse_floats(args.arm_cm, 3, "--arm-cm")
         else:
-            print("Place arm tip on the calibration point, then press Enter...", flush=True)
+            print(f"Place arm tip on the calibration point ({args.anchor}), then press Enter...", flush=True)
             input()
             x0, y0, z0 = read_arm_tip_cm()
             used_hardware = True
             print(f"Read arm tip: ({x0:.2f}, {y0:.2f}, {z0:.2f}) cm", flush=True)
 
-        marker_wh_px: tuple[float, float] | None = None
-        if args.px:
-            u0, v0 = _parse_floats(args.px, 2, "--px")
-            if args.marker_px:
-                marker_wh_px = _parse_floats(args.marker_px, 2, "--marker-px")
-            elif args.marker_cm and args.img:
-                img = _load_or_grab_image(args.img, args.cam_ip)
-                _, _, mw, mh = detect_calibration_marker(img)
-                marker_wh_px = (mw, mh)
-        else:
+        # If neither --cm-per-px nor --marker-cm is given, build full 4-point homography
+        # directly from this 1 touched point + known dark pad physical size + 1 overhead photo.
+        if args.cm_per_px is None and args.marker_cm is None:
+            pad_w_cm, pad_h_cm = _parse_floats(args.pad_cm, 2, "--pad-cm")
             img = _load_or_grab_image(args.img, args.cam_ip)
-            u0, v0, mw, mh = detect_calibration_marker(img)
-            marker_wh_px = (mw, mh)
-            print(f"Detected marker at px=({u0:.1f}, {v0:.1f}), size=({mw:.1f}, {mh:.1f}) px", flush=True)
-
-        if args.cm_per_px is not None:
-            cm_per_px: float | tuple[float, float] = args.cm_per_px
-        elif args.marker_cm is not None:
-            mw_cm, mh_cm = _parse_floats(args.marker_cm, 2, "--marker-cm")
-            if marker_wh_px is None:
-                img = _load_or_grab_image(args.img, args.cam_ip)
-                _, _, mw, mh = detect_calibration_marker(img)
-                marker_wh_px = (mw, mh)
-            if marker_wh_px[0] <= 0 or marker_wh_px[1] <= 0:
-                raise ValueError("Detected marker size must be positive")
-            cm_per_px = (mw_cm / marker_wh_px[0], mh_cm / marker_wh_px[1])
+            calib = Calibration.from_one_point_pad(
+                img,
+                anchor_arm_cm=(x0, y0, z0),
+                pad_size_cm=(pad_w_cm, pad_h_cm),
+                anchor=args.anchor,
+                cam_orientation_deg=args.cam_orientation,
+                work_area_cm=work_area,
+                search_roi=search_roi,
+            )
         else:
-            ap.error("--mode single requires either --cm-per-px or --marker-cm")
+            marker_wh_px: tuple[float, float] | None = None
+            if args.px:
+                u0, v0 = _parse_floats(args.px, 2, "--px")
+                if args.marker_px:
+                    marker_wh_px = _parse_floats(args.marker_px, 2, "--marker-px")
+                elif args.marker_cm and args.img:
+                    img = _load_or_grab_image(args.img, args.cam_ip)
+                    _, _, mw, mh = detect_calibration_marker(img)
+                    marker_wh_px = (mw, mh)
+            else:
+                img = _load_or_grab_image(args.img, args.cam_ip)
+                u0, v0, mw, mh = detect_calibration_marker(img)
+                marker_wh_px = (mw, mh)
+                print(f"Detected marker at px=({u0:.1f}, {v0:.1f}), size=({mw:.1f}, {mh:.1f}) px", flush=True)
 
-        calib = Calibration.from_single_point(
-            u0=u0,
-            v0=v0,
-            x0_cm=x0,
-            y0_cm=y0,
-            z_table_cm=z0,
-            cm_per_px=cm_per_px,
-            flip_x=args.flip_x,
-            flip_y=args.flip_y,
-        )
-    else:
+            if args.cm_per_px is not None:
+                cm_per_px: float | tuple[float, float] = args.cm_per_px
+            else:
+                mw_cm, mh_cm = _parse_floats(args.marker_cm, 2, "--marker-cm")
+                if marker_wh_px is None:
+                    img = _load_or_grab_image(args.img, args.cam_ip)
+                    _, _, mw, mh = detect_calibration_marker(img)
+                    marker_wh_px = (mw, mh)
+                if marker_wh_px[0] <= 0 or marker_wh_px[1] <= 0:
+                    raise ValueError("Detected marker size must be positive")
+                cm_per_px = (mw_cm / marker_wh_px[0], mh_cm / marker_wh_px[1])
+
+            calib = Calibration.from_single_point(
+                u0=u0,
+                v0=v0,
+                x0_cm=x0,
+                y0_cm=y0,
+                z_table_cm=z0,
+                cm_per_px=cm_per_px,
+                flip_x=args.flip_x,
+                flip_y=args.flip_y,
+                work_area_cm=work_area,
+            )
+    elif args.mode == "two-point":
         if args.arm_cm1:
             p1_arm = _parse_floats(args.arm_cm1, 3, "--arm-cm1")
         else:
@@ -444,7 +981,54 @@ def main(argv: list[str] | None = None) -> int:
             p2_px = (u2, v2)
             print(f"P2 marker px: ({u2:.1f}, {v2:.1f})", flush=True)
 
-        calib = Calibration.from_two_points(p1_px, p1_arm, p2_px, p2_arm)
+        calib = Calibration.from_two_points(p1_px, p1_arm, p2_px, p2_arm, work_area_cm=work_area)
+    elif args.mode == "four-point":
+        arm_corners: dict[str, tuple[float, ...]] = {}
+        for key in CORNER_ORDER:
+            raw = getattr(args, f"arm_cm_{key.lower()}")
+            if raw:
+                arm_corners[key] = _parse_floats(raw, 3, f"--arm-cm-{key.lower()}")
+            else:
+                print(f"Place arm tip on pad corner {key}, then press Enter...", flush=True)
+                input()
+                arm_corners[key] = read_arm_tip_cm()
+                used_hardware = True
+                p = arm_corners[key]
+                print(f"{key} arm tip: ({p[0]:.2f}, {p[1]:.2f}, {p[2]:.2f}) cm", flush=True)
+
+        px_raw = {key: getattr(args, f"px_{key.lower()}") for key in CORNER_ORDER}
+        if all(px_raw.values()):
+            px_corners = {
+                key: list(_parse_floats(px_raw[key], 2, f"--px-{key.lower()}"))
+                for key in CORNER_ORDER
+            }
+        else:
+            img = _load_or_grab_image(args.img, args.cam_ip)
+            px_corners = detect_dark_pad_corners(
+                img,
+                cam_orientation_deg=args.cam_orientation,
+                work_roi=search_roi,
+            )
+            print(f"Detected pad corners (orientation={args.cam_orientation}): {px_corners}", flush=True)
+
+        calib = Calibration.from_four_points(
+            px_corners=px_corners,
+            arm_corners_cm=arm_corners,
+            work_area_cm=work_area,
+            cam_orientation_deg=args.cam_orientation,
+        )
+    else:  # reproject (touch-free camera recalibration)
+        ref_path = args.ref_calib or args.out
+        pad_arm_corners, z_tab, ref_work_area = load_reference_pad_arm_corners(ref_path)
+        img = _load_or_grab_image(args.img, args.cam_ip)
+        calib = Calibration.recalibrate_from_image(
+            img,
+            pad_arm_corners_cm=pad_arm_corners,
+            z_table_cm=z_tab,
+            cam_orientation_deg=args.cam_orientation,
+            work_area_cm=work_area if work_area is not None else ref_work_area,
+            search_roi=search_roi,
+        )
 
     saved_path = calib.save(args.out)
     print(f"Saved calibration to {saved_path}:", flush=True)

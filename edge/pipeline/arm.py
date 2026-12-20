@@ -33,8 +33,14 @@ GRIPPER_ID: int = 7
 CAPS: Dict[int, float] = {1: 1.5, 2: 6.0, 3: 6.0, 4: 2.5, 5: 1.0, 6: 1.5}
 CAPS_ARR: np.ndarray = np.array([CAPS[i] for i in IDS], dtype=float)
 
+# Pin active SDK Robot handles so Python GC never invokes ~Robot() -> `motor stop`
+# while the arm is lifted (only released after soft_release() ramps torque to zero).
+_PINNED_ROBOTS: List[Any] = []
+
 # Park pose: arm held high, clear of overhead camera view of pad and boxes.
 HOME_Q: np.ndarray = np.array([0.0, 0.7, 1.6, -0.75, 0.0, 0.0], dtype=float)
+# Folded rest pose: URDF zero with J2/J3 at lower mechanical stops (safe to power off).
+REST_Q: np.ndarray = np.zeros(6, dtype=float)
 MAX_TORQUE_RATIO: float = 0.85
 
 # Conservative jaw finger sample points in tool frame (metres), from pick_place.py.
@@ -458,6 +464,43 @@ def plan_pick_place_trajectory(
     }
 
 
+def plan_safe_fold_waypoints(
+    q_start: Sequence[float],
+    *,
+    keep_j1: bool = False,
+    j1_target: float = 0.0,
+) -> List[Tuple[str, np.ndarray, float]]:
+    """Build staged waypoints `(name, q, speed_scale)` from `q_start` to folded `REST_Q`.
+
+    Stages:
+      1. `lift_clear` (only if arm is low or needs to rotate J1): lift J2/J3 & center wrist
+         so rotating J1 clears the table and parts.
+      2. `pre_fold`: keep J2 slightly lifted (0.45 rad) while tucking J3 (0.25 rad) and
+         centering J4/J5/J6 to 0 so the wrist does not jam against the J1 base motor.
+      3. `near_rest`: slowly lower J2 & J3 to 0.05 rad just above the lower mechanical stops.
+      4. `rest`: gently settle to `REST_Q` (J2=0, J3=0) before torque ramp-down.
+    """
+    q0 = np.asarray(q_start, dtype=float).copy()
+    j1_end = float(q0[0]) if keep_j1 else float(j1_target)
+    stages: List[Tuple[str, np.ndarray, float]] = []
+
+    # Already very close to folded rest pose: just settle gently.
+    if float(np.abs(q0[1:]).max()) < 0.12 and abs(q0[0] - j1_end) < 0.12:
+        stages.append(("rest", np.array([j1_end, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=float), 0.6))
+        return stages
+
+    # If J1 needs a noticeable turn or the shoulder/elbow are extended, clear up first.
+    if abs(q0[0] - j1_end) > 0.2 or q0[1] > 0.8 or q0[2] > 0.9:
+        stages.append(
+            ("lift_clear", np.array([j1_end, 0.70, 0.80, 0.0, 0.0, 0.0], dtype=float), 1.0)
+        )
+
+    stages.append(("pre_fold", np.array([j1_end, 0.45, 0.25, 0.0, 0.0, 0.0], dtype=float), 0.85))
+    stages.append(("near_rest", np.array([j1_end, 0.05, 0.05, 0.0, 0.0, 0.0], dtype=float), 0.65))
+    stages.append(("rest", np.array([j1_end, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=float), 0.5))
+    return stages
+
+
 class ArmController:
     """Hardware controller for the Panthera-HT 6-DOF arm (CAN IDs 1..6) + optional gripper (ID 7)."""
 
@@ -486,6 +529,7 @@ class ArmController:
 
         ids = IDS + ([GRIPPER_ID] if include_gripper else [])
         self.robot, self.motors = open_robot(ids)
+        _PINNED_ROBOTS.append(self.robot)
         self.cur = self.read_joints()
         self.bias = np.zeros(6, dtype=float)
 
@@ -581,6 +625,84 @@ class ArmController:
     def home(self, speed: Optional[float] = None) -> np.ndarray:
         """Move the arm to `HOME_Q` (park pose out of camera view)."""
         return self.move_joints(HOME_Q, speed=speed)
+
+    def soft_release(self, ramp_duration: float = 1.0, steps: int = 10) -> None:
+        """Gradually ramp down holding torque caps before releasing motors to idle (mode=0).
+
+        Prevents abrupt gravity drop when shutting down or cutting power.
+        """
+        if self.robot is None:
+            return
+        q_hold = self.cur + self.bias
+        n_steps = max(1, int(steps))
+        dt = max(0.02, float(ramp_duration) / n_steps)
+        for k in range(1, n_steps + 1):
+            scale = max(0.0, 1.0 - k / n_steps)
+            for idx, mid in enumerate(IDS):
+                self.motors[mid].pos_vel_MAXtqe(
+                    float(q_hold[idx]),
+                    0.3,
+                    float(self.caps[mid]) * scale,
+                )
+            if self.gripper is not None:
+                self.gripper.motor.pos_vel_MAXtqe(
+                    self.gripper.cmd_rad,
+                    0.3,
+                    float(self.gripper.cmd_cap) * scale,
+                )
+            self.robot.motor_send_cmd()
+            time.sleep(dt)
+
+        for mid in IDS:
+            if mid in self.motors:
+                self.motors[mid].stop()
+        if self.gripper is not None:
+            self.gripper.motor.stop()
+        self.robot.set_stop()
+        self.robot.motor_send_cmd()
+        if self.robot in _PINNED_ROBOTS:
+            _PINNED_ROBOTS.remove(self.robot)
+
+    def safe_fold_and_release(
+        self,
+        speed: float = 0.18,
+        *,
+        keep_j1: bool = False,
+        j1_target: float = 0.0,
+        ramp_duration: float = 1.0,
+        release: bool = True,
+    ) -> np.ndarray:
+        """Slowly fold the arm in stages to `REST_Q`, ramp torque down, and release motors.
+
+        Staged fold avoids jamming the wrist against the J1 base motor and keeps all
+        waypoints clear of the table before gently settling onto the lower mechanical stops.
+        """
+        if self.robot is None:
+            raise RuntimeError("ArmController is not connected")
+        self.cur = self.read_joints()
+        stages = plan_safe_fold_waypoints(
+            self.cur,
+            keep_j1=keep_j1,
+            j1_target=j1_target,
+        )
+        meas = self.cur.copy()
+        base_speed = max(0.05, min(0.4, float(speed)))
+        for name, q_stage, spd_scale in stages:
+            stage_spd = max(0.05, base_speed * spd_scale)
+            print(
+                f"  [safe_fold] {name:12s} -> q={np.round(q_stage, 3).tolist()} (speed={stage_spd:.2f} rad/s)",
+                flush=True,
+            )
+            meas = self.move_joints(
+                q_stage,
+                speed=stage_spd,
+                lag_limit=0.35,
+                settle_timeout=2.5 if name != "rest" else 1.5,
+            )
+        if release:
+            print(f"  [safe_fold] soft torque ramp-down ({ramp_duration:.1f}s) -> motor stop", flush=True)
+            self.soft_release(ramp_duration=ramp_duration)
+        return meas
 
     def plan_pick_place_trajectory(
         self,

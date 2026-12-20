@@ -122,6 +122,21 @@ def parse_work_roi(raw: Optional[str]) -> Optional[Tuple[int, int, int, int]]:
     return (x0, y0, w, h)
 
 
+def parse_work_area_cm(raw: Optional[str]) -> Optional[Tuple[float, float, float, float]]:
+    """Parse `--work-area-cm` formatted as `xmin,xmax,ymin,ymax` into a 4-tuple of floats."""
+    if raw is None:
+        return None
+    parts = [p.strip() for p in str(raw).split(",")]
+    if len(parts) != 4:
+        raise ValueError(
+            f"--work-area-cm must have 4 comma-separated numbers xmin,xmax,ymin,ymax, got: {raw!r}"
+        )
+    x_min, x_max, y_min, y_max = (float(p) for p in parts)
+    if x_max <= x_min or y_max <= y_min:
+        raise ValueError(f"--work-area-cm bounds invalid: {(x_min, x_max, y_min, y_max)}")
+    return (x_min, x_max, y_min, y_max)
+
+
 def run_cycle(
     calib_path: str = str(DEFAULT_CALIB_PATH),
     img_path: Optional[str] = None,
@@ -140,63 +155,78 @@ def run_cycle(
     squeeze_cap: float = 0.2,
     hold_cap: float = 0.15,
     work_roi: Optional[Tuple[int, int, int, int]] = None,
+    work_area_cm: Optional[Tuple[float, float, float, float]] = None,
+    sort_by: str = "auto",
+    min_box_area_cm2: Optional[float] = None,
+    safe_rest_on_exit: bool = False,
 ) -> Dict[str, Any]:
     """Execute one full work cycle (or dry-run planning pass) and return a structured summary."""
     arm: Optional[ArmController] = None
 
-    # 1) Home/park arm out of camera view.
-    print("1) Home/park arm out of camera view", flush=True)
-    if dry_run:
-        print(f"   [dry-run] skipping hardware connect; assuming HOME_Q={HOME_Q.round(3).tolist()}", flush=True)
-    else:
-        arm = ArmController(speed=speed).connect(include_gripper=True)
-        arm.home(speed=speed)
-        print("   arm parked at HOME_Q", flush=True)
-
-    # 2) Capture one photo (or load offline image).
-    print("2) Acquire workspace image", flush=True)
-    if img_path is not None:
-        frame_path = str(img_path)
-        print(f"   loading image: {frame_path}", flush=True)
-    else:
-        tmp_dir = tempfile.mkdtemp(prefix="hackflows_cycle_")
-        frame_path = os.path.join(tmp_dir, "scene.jpg")
-        grab_frame(frame_path, cam_ip=cam_ip)
-        print(f"   captured frame: {frame_path}", flush=True)
-    img = load_frame(frame_path)
-
-    # 3) Load calibration and detect scene (workpieces + boxes + odd/even assignments).
-    print("3) Detect scene (parts, boxes, odd/even assignments)", flush=True)
-    calib = Calibration.load(calib_path)
-    if work_roi is not None:
-        scene = detect_scene(img, calib, work_roi=work_roi)
-    else:
-        scene = detect_scene(img, calib)
-    print(
-        f"   detected {len(scene.get('parts', []))} part(s), "
-        f"{len(scene.get('boxes', []))} box(es), "
-        f"{len(scene.get('assignments', []))} assignment(s)",
-        flush=True,
-    )
-    if debug_out:
-        _save_debug_image(img, scene, calib, debug_out)
-        print(f"   saved debug image: {debug_out}", flush=True)
-
-    # 4) Select target part(s).
-    targets = select_targets(scene, part_id=part_id, process_all=process_all)
-    if not targets:
-        print("   no assigned parts to process; cycle complete.", flush=True)
-        return {
-            "dry_run": dry_run,
-            "scene": scene,
-            "executed": [],
-            "ok": True,
-        }
-
-    executed: List[Dict[str, Any]] = []
-    all_ok = True
-
     try:
+        # 1) Home/park arm out of camera view.
+        print("1) Home/park arm out of camera view", flush=True)
+        if dry_run:
+            print(f"   [dry-run] skipping hardware connect; assuming HOME_Q={HOME_Q.round(3).tolist()}", flush=True)
+        else:
+            arm = ArmController(speed=speed).connect(include_gripper=True)
+            arm.home(speed=speed)
+            print("   arm parked at HOME_Q", flush=True)
+
+        # 2) Capture one photo (or load offline image).
+        print("2) Acquire workspace image", flush=True)
+        if img_path is not None:
+            frame_path = str(img_path)
+            print(f"   loading image: {frame_path}", flush=True)
+        else:
+            tmp_dir = tempfile.mkdtemp(prefix="hackflows_cycle_")
+            frame_path = os.path.join(tmp_dir, "scene.jpg")
+            grab_frame(frame_path, cam_ip=cam_ip)
+            print(f"   captured frame: {frame_path}", flush=True)
+        img = load_frame(frame_path)
+
+        # 3) Load calibration and detect scene (workpieces + boxes + odd/even assignments).
+        print("3) Detect scene (parts, boxes, odd/even assignments)", flush=True)
+        calib = Calibration.load(calib_path)
+        effective_work_roi = work_roi
+        if effective_work_roi is None and work_area_cm is not None:
+            h_img, w_img = img.shape[:2]
+            effective_work_roi = calib.work_roi_px(w_img, h_img, work_area_cm=work_area_cm)
+        detect_kwargs: Dict[str, Any] = {"sort_by": sort_by}
+        if effective_work_roi is not None:
+            detect_kwargs["work_roi"] = effective_work_roi
+        if min_box_area_cm2 is not None:
+            detect_kwargs["min_box_area_cm2"] = min_box_area_cm2
+        scene = detect_scene(img, calib, **detect_kwargs)
+        print(
+            f"   detected {len(scene.get('parts', []))} part(s), "
+            f"{len(scene.get('boxes', []))} box(es), "
+            f"{len(scene.get('assignments', []))} assignment(s)",
+            flush=True,
+        )
+        if debug_out:
+            _save_debug_image(img, scene, calib, debug_out)
+            print(f"   saved debug image: {debug_out}", flush=True)
+
+        # 4) Select target part(s).
+        targets = select_targets(scene, part_id=part_id, process_all=process_all)
+        if not targets:
+            print("   no assigned parts to process; cycle complete.", flush=True)
+            if arm is not None:
+                if safe_rest_on_exit:
+                    arm.safe_fold_and_release()
+                else:
+                    arm.hold_here()
+            return {
+                "dry_run": dry_run,
+                "scene": scene,
+                "executed": [],
+                "ok": True,
+            }
+
+        executed: List[Dict[str, Any]] = []
+        all_ok = True
+
         for idx, (part, box) in enumerate(targets, start=1):
             pid = int(part["id"])
             bid = int(box["id"])
@@ -303,12 +333,30 @@ def run_cycle(
 
             item_record["gripper_close"] = close_res
             executed.append(item_record)
+
+        if arm is not None:
+            if safe_rest_on_exit:
+                print("7) Safe fold to REST_Q and soft release", flush=True)
+                arm.safe_fold_and_release()
+            else:
+                # Re-assert holding command at HOME_Q (robot handle is pinned so ~Robot()
+                # will NOT cut motor power on exit).
+                arm.command(arm.cur + arm.bias)
     except KeyboardInterrupt:
         if arm is not None:
             arm.hold_here()
-        print("Interrupted: holding arm at current pose.", flush=True)
+        print("Interrupted: holding arm at current pose (motors stay locked).", flush=True)
         if not dry_run:
+            sys.stdout.flush()
             os._exit(4)
+        raise
+    except Exception:
+        if arm is not None:
+            try:
+                arm.hold_here()
+                print("ERROR: holding arm safely at current pose (not dropping).", flush=True)
+            except Exception:
+                pass
         raise
 
     return {
@@ -333,7 +381,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--grip-margin",
         type=float,
         default=DEFAULT_GRIP_MARGIN_CM,
-        help="Extra inward grip margin in cm (default: 0.3)",
+        help="Extra inward grip margin in cm (default: 1.3)",
     )
     ap.add_argument("--cam-ip", default=DEFAULT_CAM_IP, help="PineaCAM IP address")
     ap.add_argument("--speed", type=float, default=0.3, help="Arm joint speed in rad/s (default: 0.3)")
@@ -342,11 +390,31 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lift-z", type=float, default=18.0, help="Lift height above part in cm")
     ap.add_argument("--box-above-z", type=float, default=20.0, help="Approach height above box in cm")
     ap.add_argument("--drop-z", type=float, default=16.0, help="Release height above box in cm")
-    ap.add_argument("--squeeze", type=float, default=0.2, help="Gripper closing torque cap (N*m)")
-    ap.add_argument("--hold", type=float, default=0.15, help="Gripper carry hold torque cap (N*m)")
+    ap.add_argument("--squeeze", type=float, default=0.25, help="Gripper closing torque cap (N*m)")
+    ap.add_argument("--hold", type=float, default=0.2, help="Gripper carry hold torque cap (N*m)")
     ap.add_argument(
         "--work-roi",
         help="Optional desk working ROI in image pixels formatted as x0,y0,w,h",
+    )
+    ap.add_argument(
+        "--work-area-cm",
+        help="Optional physical workspace bounds xmin,xmax,ymin,ymax (cm), auto-projected into pixel ROI",
+    )
+    ap.add_argument(
+        "--sort-by",
+        choices=("auto", "px", "arm"),
+        default="auto",
+        help="Numbering order: 'auto' uses arm-base coords for homography and pixel coords for linear",
+    )
+    ap.add_argument(
+        "--min-box-area-cm2",
+        type=float,
+        help="Optional minimum physical box area in cm^2 (rejects small clutter/desk holes)",
+    )
+    ap.add_argument(
+        "--rest",
+        action="store_true",
+        help="After completing the cycle, slowly fold to REST_Q and softly release motors (safe_rest)",
     )
     return ap
 
@@ -354,28 +422,46 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_arg_parser().parse_args(argv)
     work_roi = parse_work_roi(args.work_roi)
-    result = run_cycle(
-        calib_path=args.calib,
-        img_path=args.img,
-        cam_ip=args.cam_ip,
-        debug_out=args.debug_out,
-        part_id=args.part_id,
-        process_all=args.all,
-        grip_margin_cm=args.grip_margin,
-        dry_run=args.dry_run,
-        speed=args.speed,
-        grasp_z_offset_cm=args.grasp_z,
-        above_z_offset_cm=args.above_z,
-        lift_z_offset_cm=args.lift_z,
-        box_above_z_offset_cm=args.box_above_z,
-        drop_z_offset_cm=args.drop_z,
-        squeeze_cap=args.squeeze,
-        hold_cap=args.hold,
-        work_roi=work_roi,
-    )
+    work_area_cm = parse_work_area_cm(args.work_area_cm)
+    try:
+        result = run_cycle(
+            calib_path=args.calib,
+            img_path=args.img,
+            cam_ip=args.cam_ip,
+            debug_out=args.debug_out,
+            part_id=args.part_id,
+            process_all=args.all,
+            grip_margin_cm=args.grip_margin,
+            dry_run=args.dry_run,
+            speed=args.speed,
+            grasp_z_offset_cm=args.grasp_z,
+            above_z_offset_cm=args.above_z,
+            lift_z_offset_cm=args.lift_z,
+            box_above_z_offset_cm=args.box_above_z,
+            drop_z_offset_cm=args.drop_z,
+            squeeze_cap=args.squeeze,
+            hold_cap=args.hold,
+            work_roi=work_roi,
+            work_area_cm=work_area_cm,
+            sort_by=args.sort_by,
+            min_box_area_cm2=args.min_box_area_cm2,
+            safe_rest_on_exit=args.rest,
+        )
+    except Exception:
+        import traceback
+
+        traceback.print_exc()
+        if not args.dry_run:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(1)
+        raise
     rc = 0 if result["ok"] else 3
     if not args.dry_run:
-        # Panthera-HT SDK C++ CAN threads hang on normal interpreter exit.
+        # Panthera-HT SDK C++ CAN threads hang on normal interpreter exit, and
+        # os._exit avoids ~Robot() calling motor stop while the arm is holding at HOME_Q.
+        sys.stdout.flush()
+        sys.stderr.flush()
         os._exit(rc)
     return rc
 

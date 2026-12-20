@@ -149,6 +149,67 @@ def sort_row_major(
     return ordered
 
 
+def _contour_area_cm2(cnt, calib: Calibration) -> float:
+    """Compute physical area (cm^2) of an OpenCV contour projected onto the arm-base XY plane."""
+    import numpy as np
+
+    pts = calib.px_points_to_arm_cm(cnt.reshape(-1, 2))
+    if pts.shape[0] < 3:
+        return 0.0
+    x = pts[:, 0]
+    y = pts[:, 1]
+    return float(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+def sort_row_major_arm(
+    items: list[dict[str, Any]],
+    *,
+    row_tol_cm: float | None = None,
+) -> list[dict[str, Any]]:
+    """Sort items in physical arm-base coordinates (far-to-near Y, left-to-right X) and assign 1-based IDs.
+
+    Because arm-base coordinates are camera-invariant, numbering remains identical
+    regardless of which side of the table the camera is mounted on (0/90/180/270 deg).
+    """
+    if not items:
+        return []
+
+    if row_tol_cm is None:
+        extents = [float(it["len_y_cm"]) for it in items if "len_y_cm" in it]
+        if extents:
+            extents.sort()
+            mid = len(extents) // 2
+            med = extents[mid] if len(extents) % 2 == 1 else 0.5 * (extents[mid - 1] + extents[mid])
+            tol = max(2.0, 0.5 * med)
+        else:
+            tol = 4.0
+    else:
+        tol = float(row_tol_cm)
+
+    # Top-to-bottom in standard overhead view == descending arm Y; left-to-right == ascending arm X.
+    by_y = sorted(items, key=lambda it: (-float(it["arm_cm"][1]), float(it["arm_cm"][0])))
+    rows: list[list[dict[str, Any]]] = []
+    row_ref_y: list[float] = []
+
+    for item in by_y:
+        y = float(item["arm_cm"][1])
+        if not rows or abs(y - row_ref_y[-1]) > tol:
+            rows.append([item])
+            row_ref_y.append(y)
+        else:
+            rows[-1].append(item)
+            row_ref_y[-1] = sum(float(x["arm_cm"][1]) for x in rows[-1]) / len(rows[-1])
+
+    ordered: list[dict[str, Any]] = []
+    for row in rows:
+        row.sort(key=lambda it: float(it["arm_cm"][0]))
+        ordered.extend(row)
+
+    for idx, item in enumerate(ordered, start=1):
+        item["id"] = idx
+    return ordered
+
+
 def assign_parts_to_boxes(
     parts: list[dict[str, Any]],
     boxes: list[dict[str, Any]],
@@ -203,13 +264,17 @@ def detect_scene(
     box_bg_diff_min: int = 35,
     box_hsv_lower: tuple[int, int, int] | None = None,
     box_hsv_upper: tuple[int, int, int] | None = None,
-    min_box_area_px: float = 400.0,
+    min_box_area_px: float = 2500.0,
+    min_box_fill_ratio: float = 0.35,
     max_box_area_ratio: float = 0.4,
     max_box_dark_frac: float = 0.10,
     subtle_box_diff_min: float = 5.0,
     subtle_box_gray_min: int = 140,
     min_subtle_box_area_px: float = 2500.0,
+    min_box_area_cm2: float | None = None,
     row_tol_px: float | None = None,
+    row_tol_cm: float | None = None,
+    sort_by: str = "auto",
 ) -> dict[str, Any]:
     """Detect dark work area, workpieces inside it, and boxes outside it from one BGR frame.
 
@@ -247,6 +312,8 @@ def detect_scene(
     import numpy as np
 
     h_img, w_img = img.shape[:2]
+    if work_roi is None and getattr(calib, "work_area_cm", None) is not None:
+        work_roi = calib.work_roi_px(w_img, h_img)
     roi_mask, roi_area = _roi_mask(h_img, w_img, work_roi)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -310,7 +377,12 @@ def detect_scene(
             v = float(y0 + 0.5 * bh)
 
         x_cm, y_cm = calib.px_to_arm_cm(u, v)
-        len_x_cm, len_y_cm = calib.px_size_to_cm(bw, bh)
+        if getattr(calib, "transform", "linear") == "homography":
+            arm_pts = calib.px_points_to_arm_cm(cnt.reshape(-1, 2))
+            len_x_cm = float(arm_pts[:, 0].max() - arm_pts[:, 0].min())
+            len_y_cm = float(arm_pts[:, 1].max() - arm_pts[:, 1].min())
+        else:
+            len_x_cm, len_y_cm = calib.px_size_to_cm(bw, bh)
         parts.append(
             {
                 "id": 0,
@@ -351,6 +423,8 @@ def detect_scene(
             area = cv2.contourArea(cnt)
             if area < min_box_area_px or area > max_box_area_ratio * roi_area:
                 continue
+            if min_box_area_cm2 is not None and _contour_area_cm2(cnt, calib) < min_box_area_cm2:
+                continue
             x0, y0, bw, bh = cv2.boundingRect(cnt)
             if bw < 10 or bh < 10:
                 continue
@@ -388,6 +462,8 @@ def detect_scene(
                 x0, y0, bw, bh = cv2.boundingRect(cnt)
                 if bw < 10 or bh < 10:
                     continue
+                if area / float(bw * bh) < min_box_fill_ratio:
+                    continue
                 cv2.rectangle(p1_exclude, (x0, y0), (x0 + bw, y0 + bh), 255, -1)
 
                 # Exclude dark low-saturation hardware (e.g., parked robot arm)
@@ -395,6 +471,8 @@ def detect_scene(
                 cv2.drawContours(cm, [cnt], -1, 255, -1)
                 dark_frac = float(np.mean((gray[cm > 0] < 80) & (hsv[..., 1][cm > 0] < 60)))
                 if dark_frac > max_box_dark_frac:
+                    continue
+                if min_box_area_cm2 is not None and _contour_area_cm2(cnt, calib) < min_box_area_cm2:
                     continue
 
                 M = cv2.moments(cnt)
@@ -443,6 +521,13 @@ def detect_scene(
                 x0, y0, bw, bh = cv2.boundingRect(cnt)
                 if bw < 20 or bh < 20:
                     continue
+                if area / float(bw * bh) < min_box_fill_ratio:
+                    continue
+                # Reject dark/colored wires whose shadow halo triggered subtle-box Pass 2
+                if float(np.min(gray[y0 : y0 + bh, x0 : x0 + bw])) < subtle_box_gray_min:
+                    continue
+                if min_box_area_cm2 is not None and _contour_area_cm2(cnt, calib) < min_box_area_cm2:
+                    continue
                 M = cv2.moments(cnt)
                 u = float(M["m10"] / M["m00"]) if M["m00"] > 0 else float(x0 + 0.5 * bw)
                 v = float(M["m01"] / M["m00"]) if M["m00"] > 0 else float(y0 + 0.5 * bh)
@@ -457,8 +542,19 @@ def detect_scene(
                 )
 
     # 4. Row-major numbering (left-to-right, top-to-bottom)
-    parts = sort_row_major(parts, row_tol_px=row_tol_px, height_key="size_px", height_index=1)
-    boxes = sort_row_major(boxes, row_tol_px=row_tol_px, height_key="bbox_px", height_index=3)
+    effective_sort = (
+        ("arm" if getattr(calib, "transform", "linear") == "homography" else "px")
+        if sort_by == "auto"
+        else sort_by
+    )
+    if effective_sort == "arm":
+        parts = sort_row_major_arm(parts, row_tol_cm=row_tol_cm)
+        boxes = sort_row_major_arm(boxes, row_tol_cm=row_tol_cm)
+    elif effective_sort == "px":
+        parts = sort_row_major(parts, row_tol_px=row_tol_px, height_key="size_px", height_index=1)
+        boxes = sort_row_major(boxes, row_tol_px=row_tol_px, height_key="bbox_px", height_index=3)
+    else:
+        raise ValueError(f"sort_by must be 'auto', 'px', or 'arm'; got {sort_by!r}")
 
     # 5. Parity assignment (odd -> odd, even -> even)
     assignments = assign_parts_to_boxes(parts, boxes)
